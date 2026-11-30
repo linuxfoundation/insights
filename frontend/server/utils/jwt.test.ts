@@ -2,21 +2,24 @@
 // SPDX-License-Identifier: MIT
 
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
-import { getCookie, type H3Event } from 'h3';
+import { getCookie, getHeader, getQuery, type H3Event } from 'h3';
 import jwt from 'jsonwebtoken';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { signRefreshCookie } from './auth-refresh';
-import { getOptionalUser } from './jwt';
+import { auth, getOptionalUser } from './jwt';
 
 vi.mock('h3', async (importOriginal) => ({
   ...(await importOriginal<typeof import('h3')>()),
   getCookie: vi.fn(),
+  getHeader: vi.fn(),
+  getQuery: vi.fn(),
 }));
 
 mockNuxtImport('useRuntimeConfig', (original) => () => ({
   ...original(),
   auth0ClientSecret: 'test-secret',
+  jwtSecret: 'webhook-secret',
   redisUrl: '',
 }));
 
@@ -50,5 +53,54 @@ describe('getOptionalUser', () => {
     );
 
     expect(await getOptionalUser(event)).toBeNull();
+  });
+});
+
+describe('auth', () => {
+  const webhookEvent = (token: string) => {
+    vi.mocked(getQuery).mockReturnValue({ auth: token });
+    return {
+      path: `/api/community/korg?auth=${token}`,
+      context: { params: { slug: 'korg' } },
+    } as unknown as H3Event;
+  };
+  const loggedFailures = () => vi.mocked(console.error).mock.calls.map(([line]) => String(line));
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(getHeader).mockReturnValue(undefined);
+  });
+
+  it('accepts a token signed with the webhook secret without logging', async () => {
+    await expect(auth(webhookEvent(jwt.sign({}, 'webhook-secret')))).resolves.toBeUndefined();
+
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('logs the affected project for a token signed with another secret, without the token', async () => {
+    const token = jwt.sign({ iat: now() }, 'old-secret');
+
+    await expect(auth(webhookEvent(token))).rejects.toMatchObject({ statusCode: 401 });
+
+    const [line] = loggedFailures();
+    expect(JSON.parse(line!)).toEqual({
+      message: 'JWT verification failed: invalid signature',
+      project: 'korg',
+      path: '/api/community/korg',
+    });
+    expect(line).not.toContain(token.split('.')[2]);
+    expect(line).not.toContain('webhook-secret');
+  });
+
+  it('logs the affected project when the token is missing', async () => {
+    vi.mocked(getQuery).mockReturnValue({});
+    const event = { path: '/api/community/korg', context: { params: { slug: 'korg' } } };
+
+    await expect(auth(event as unknown as H3Event)).rejects.toMatchObject({ statusCode: 401 });
+
+    expect(JSON.parse(loggedFailures()[0]!)).toMatchObject({
+      message: 'JWT verification failed: missing token',
+      project: 'korg',
+    });
   });
 });
