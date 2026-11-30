@@ -1,7 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import type { H3Event } from 'h3';
-import { getCookie } from 'h3';
+import { getCookie, getHeader, getQuery } from 'h3';
 import jwt from 'jsonwebtoken';
 
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
@@ -35,6 +35,7 @@ export async function auth(event: H3Event): Promise<void> {
   }
 
   if (!token) {
+    logAuthFailure(event, 'missing token');
     throw createError({
       statusCode: 401,
       statusMessage: 'Unauthorized',
@@ -46,12 +47,26 @@ export async function auth(event: H3Event): Promise<void> {
       algorithms: ['HS256'],
     });
   } catch (jwtError) {
-    console.error('JWT verification failed:', jwtError);
+    logAuthFailure(event, jwtError instanceof Error ? jwtError.message : 'invalid token');
     throw createError({
       statusCode: 401,
       statusMessage: jwtError instanceof Error ? jwtError.message : 'Invalid JWT token',
     });
   }
+}
+
+/**
+ * One JSON line per rejected request so Datadog can group failures by project.
+ * The path drops the query string because callers such as Octolens pass the token there.
+ */
+function logAuthFailure(event: H3Event, reason: string): void {
+  console.error(
+    JSON.stringify({
+      message: `JWT verification failed: ${reason}`,
+      project: event.context.params?.slug ?? null,
+      path: event.path.split('?')[0],
+    }),
+  );
 }
 
 /**
