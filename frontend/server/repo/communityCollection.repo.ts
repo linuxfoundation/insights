@@ -104,7 +104,9 @@ export class CommunityCollectionRepository {
       const values: unknown[] = [];
       let paramIndex = 1;
 
-      if (collectionData.name !== undefined) {
+      // An unchanged name keeps its slug, so a suffixed collection's URL survives other edits.
+      const current = await client.query(`SELECT name FROM collections WHERE id = $1`, [id]);
+      if (collectionData.name !== undefined && collectionData.name !== current.rows[0]?.name) {
         await this.assertNameNotCurated(client, collectionData.name);
 
         fields.push(`name = $${paramIndex}`);

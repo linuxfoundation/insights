@@ -11,6 +11,7 @@ const OWNER = 'auth0|owner';
 // Answers by SQL shape: which names are curated, which slugs are taken by other rows.
 let curatedNames: string[] = [];
 let takenSlugs: string[] = [];
+let currentName = 'Old Name';
 const writes: { sql: string; params: unknown[] }[] = [];
 
 const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
@@ -19,6 +20,9 @@ const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
   }
   if (sql.includes('slug = $1') && sql.includes('IS DISTINCT FROM')) {
     return { rows: takenSlugs.includes(params[0] as string) ? [{}] : [] };
+  }
+  if (sql.includes('SELECT name FROM collections')) {
+    return { rows: [{ name: currentName }] };
   }
   if (sql.includes('SELECT "ssoUserId" FROM collections')) {
     return { rows: [{ ssoUserId: OWNER }] };
@@ -41,6 +45,7 @@ const repo = new CommunityCollectionRepository(pool);
 beforeEach(() => {
   curatedNames = [];
   takenSlugs = [];
+  currentName = 'Old Name';
   writes.length = 0;
   clientQuery.mockClear();
 });
@@ -85,6 +90,15 @@ describe('update', () => {
     takenSlugs = ['renamed'];
     await repo.update(ID, OWNER, { name: 'Renamed' });
     expect(updatedSlug()).toMatch(/^renamed-[0-9a-f]{6}$/);
+  });
+
+  it('keeps the slug when the name is unchanged', async () => {
+    currentName = 'My Stack';
+    takenSlugs = ['my-stack'];
+    await repo.update(ID, OWNER, { name: 'My Stack', description: 'new text' });
+    const write = writes.find((w) => w.sql.includes('UPDATE'))!;
+    expect(write.sql).not.toContain('slug =');
+    expect(write.sql).not.toContain('name =');
   });
 
   it('answers 409 when renaming to a curated collection name', async () => {
