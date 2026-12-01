@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-import { assertCollectionTextLengths } from './collection-input';
+import { assertCollectionIsPrivate, assertCollectionTextLengths } from './collection-input';
 
 global.createError = vi.fn((error) => error);
 
@@ -33,4 +33,19 @@ describe('assertCollectionTextLengths', () => {
   it('measures length after trimming', () => {
     expect(() => assertCollectionTextLengths({ name: `  ${'a'.repeat(50)}  ` })).not.toThrow();
   });
+});
+
+describe('assertCollectionIsPrivate', () => {
+  it.each([true, false, undefined])('accepts %s', (isPrivate) => {
+    expect(() => assertCollectionIsPrivate({ isPrivate })).not.toThrow();
+  });
+
+  it.each(['false', 'f', 'no', 'off', '0', 'true', 0, 1, null, {}, []])(
+    'rejects %j',
+    (isPrivate) => {
+      expect(() => assertCollectionIsPrivate({ isPrivate })).toThrow(
+        expect.objectContaining({ statusCode: 400 }),
+      );
+    },
+  );
 });

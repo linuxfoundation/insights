@@ -22,3 +22,10 @@ export function assertCollectionTextLengths(body: { name?: unknown; description?
     });
   }
 }
+
+// Postgres reads strings like "false" or "0" as false, so only real booleans may reach the guardrail check.
+export function assertCollectionIsPrivate(body: { isPrivate?: unknown }): void {
+  if (body.isPrivate !== undefined && typeof body.isPrivate !== 'boolean') {
+    throw createError({ statusCode: 400, statusMessage: 'isPrivate must be a boolean' });
+  }
+}

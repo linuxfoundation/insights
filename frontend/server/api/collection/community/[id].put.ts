@@ -8,7 +8,10 @@ import {
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
-import { assertCollectionTextLengths } from '~~/server/utils/collection-input';
+import {
+  assertCollectionIsPrivate,
+  assertCollectionTextLengths,
+} from '~~/server/utils/collection-input';
 import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import { checkGuardrails } from '~~/server/utils/guardrail';
@@ -52,6 +55,7 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
 
   if (body) {
     assertCollectionTextLengths(body);
+    assertCollectionIsPrivate(body);
   }
 
   if (body?.projects !== undefined) {
