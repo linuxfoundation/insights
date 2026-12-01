@@ -56,7 +56,10 @@ const event = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUpdate.mockResolvedValue({ id: 'c1' });
+  mockUpdate.mockImplementation(async (_id, _user, _input, beforeWrite) => {
+    await beforeWrite?.(await mockFindById());
+    return { id: 'c1' };
+  });
 });
 
 describe('collection updates and cached collection-filtered responses', () => {

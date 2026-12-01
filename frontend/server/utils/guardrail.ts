@@ -25,6 +25,12 @@ function getClient(
   return new BedrockRuntimeClient({
     region,
     ...(credentials && { credentials }),
+    // Moderation runs while the collection row is locked, so a hung call must not hold it.
+    requestHandler: {
+      requestTimeout: 5_000,
+      connectionTimeout: 5_000,
+      throwOnRequestTimeout: true,
+    },
   });
 }
 
@@ -61,6 +67,14 @@ export async function checkGuardrails(fields: FieldInput[]): Promise<GuardrailRe
   const contentFilterGuardrailId = runtimeConfig.awsBedrockContentFilterGuardrailId;
   const guardrailVersion = runtimeConfig.awsBedrockGuardrailVersion;
   const region = runtimeConfig.awsBedrockRegion;
+
+  if (
+    (!wordFilterGuardrailId || !contentFilterGuardrailId) &&
+    ['staging', 'production'].includes(runtimeConfig.appEnv as string)
+  ) {
+    console.error('Guardrail IDs not configured, refusing public collection content');
+    throw createError({ statusCode: 503, statusMessage: 'Content moderation is unavailable' });
+  }
 
   if (!wordFilterGuardrailId) {
     console.warn('Guardrail word filter ID not configured, skipping moderation checks');

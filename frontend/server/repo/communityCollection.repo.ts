@@ -46,6 +46,12 @@ export interface UpdateCommunityCollectionInput {
   repositoryUrls?: string[];
 }
 
+export interface LockedCollectionState {
+  name: string;
+  description: string | null;
+  isPrivate: boolean;
+}
+
 export class CommunityCollectionRepository {
   constructor(private pool: Pool) {}
 
@@ -97,13 +103,15 @@ export class CommunityCollectionRepository {
     id: string,
     ssoUserId: string,
     input: UpdateCommunityCollectionInput,
+    beforeWrite?: (current: LockedCollectionState) => Promise<void>,
   ): Promise<CommunityCollection> {
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
 
-      await this.validateOwnership(client, id, ssoUserId);
+      const current = await this.validateOwnership(client, id, ssoUserId);
+      await beforeWrite?.(current);
 
       const { projects, repositoryUrls, ...collectionData } = input;
 
@@ -560,9 +568,9 @@ export class CommunityCollectionRepository {
     client: PoolClient,
     collectionId: string,
     ssoUserId: string,
-  ): Promise<void> {
+  ): Promise<LockedCollectionState> {
     const result = await client.query(
-      `SELECT "ssoUserId" FROM collections WHERE id = $1 AND "deletedAt" IS NULL`,
+      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR NO KEY UPDATE`,
       [collectionId],
     );
 
@@ -573,6 +581,8 @@ export class CommunityCollectionRepository {
     if (result.rows[0].ssoUserId !== ssoUserId) {
       throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
     }
+
+    return result.rows[0];
   }
 
   private async connectProjects(
