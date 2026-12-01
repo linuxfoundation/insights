@@ -92,6 +92,39 @@ describe('api gateway', () => {
     expect(deps.callOrigin).not.toHaveBeenCalled();
   });
 
+  it.each([
+    '/%68ealth/ready',
+    '/he%61lth/live',
+    '/%68%65%61%6C%74%68',
+    '//health/ready',
+    '/x/%2E%2E/health/live',
+    '/%2F%2Fhealth/live',
+    '/%5Chealth/live',
+    '/health/',
+    '/%ZZ',
+  ])('hides the encoded or non-canonical spelling %s', async (path) => {
+    const { deps } = setup();
+    const response = await handle(apiRequest({}, path), env, deps);
+
+    expect(response.status).toBe(404);
+    expect(deps.exchangePat).not.toHaveBeenCalled();
+    expect(deps.callOrigin).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '/healthz',
+    '/HEALTH/live',
+    '/%2568ealth/live',
+    '/v1-alpha/projects/health',
+    '/v1-alpha/projects/k%38s',
+  ])('forwards %s, which is not a probe path', async (path) => {
+    const { deps } = setup();
+    const response = await handle(apiRequest({}, path), env, deps);
+
+    expect(response.status).toBe(200);
+    expect(deps.callOrigin).toHaveBeenCalledOnce();
+  });
+
   it('rejects a bearer token without the lfi_ prefix', async () => {
     const { deps } = setup();
     const response = await handle(apiRequest({ authorization: 'Bearer eyJhbGci' }), env, deps);

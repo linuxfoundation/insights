@@ -71,7 +71,17 @@ async function resolveOrgTier(username: string, env: Env, deps: Deps): Promise<O
 }
 
 function isHealthPath(pathname: string): boolean {
-  return pathname === '/health' || pathname.startsWith('/health/');
+  const path = canonicalPath(pathname);
+  return path === null || path === '/health' || path.startsWith('/health/');
+}
+
+// Decodes at least as much as the origin router does, so an escaped spelling can't skip the check.
+function canonicalPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname).replace(/[\\/]+/g, '/');
+  } catch {
+    return null;
+  }
 }
 
 function notFound(): Response {
