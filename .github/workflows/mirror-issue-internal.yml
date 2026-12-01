@@ -114,8 +114,13 @@ jobs:
                 }
               }
               // Attribution first, body quoted with raw HTML disabled: an unclosed <!-- hides whatever follows.
-              const quoted = (issue.body || '').replaceAll('<', '&lt;').split(/\r\n|\r|\n/)
+              let quoted = (issue.body || '').replaceAll('<', '&lt;').split(/\r\n|\r|\n/)
                 .map((line) => `> ${line}`).join('\n');
+              // Escaping and quoting grow the body; stay under GitHub's 65,536-character limit.
+              if (quoted.length > 60000) {
+                const cut = quoted.lastIndexOf('\n', 60000);
+                quoted = `${quoted.slice(0, cut > 0 ? cut : 60000)}\n> _Truncated, see the public issue._`;
+              }
               const body = [
                 publicLine,
                 `Reported by: GitHub user [${issue.user.login}](${issue.user.html_url})`,
