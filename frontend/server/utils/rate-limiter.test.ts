@@ -529,6 +529,14 @@ describe('checkRateLimit', () => {
       );
       expect(listResult.limit).toBe(appConfig.defaultLimit.maxRequests);
 
+      const keys: unknown[] = [];
+      for (const path of ['/api/community/list?projectSlug=k8s', '/api/community/list?x=1']) {
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        await checkRateLimit(createEvent({ path, method: 'GET' }), config, redis);
+        keys.push((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
+      }
+      expect(new Set(keys).size).toBe(1);
+
       const webhook = createEvent({ path: '/api/community/k8s', method: 'POST' });
       const webhookResult = await checkRateLimit(
         webhook,
