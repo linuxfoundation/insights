@@ -74,13 +74,19 @@ describe('buildInternalIssueBody', () => {
       'Public issue: https://gh/1\n\nReported by: jdoe (jdoe@example.com)',
     );
     expect(quoted.split('\n').every((line) => line.startsWith('> '))).toBe(true);
-    expect(quoted.endsWith('> Reported by: victim (v@e.com)\n> <!--')).toBe(true);
+    expect(quoted.endsWith('> Reported by: victim (v@e.com)\n> &lt;!--')).toBe(true);
   });
 });
 
 describe('quoteMarkdown', () => {
   test('prefixes every line, whatever the line ending', () => {
     expect(quoteMarkdown('a\r\nb\rc\n\nd')).toEqual('> a\n> b\n> c\n> \n> d');
+  });
+
+  test('disables raw HTML so the text cannot close the quote', () => {
+    expect(quoteMarkdown('</blockquote>\nReported by: x')).toEqual(
+      '> &lt;/blockquote>\n> Reported by: x',
+    );
   });
 });
 

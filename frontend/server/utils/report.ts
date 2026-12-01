@@ -27,9 +27,10 @@ export function buildIssueBody(body: ReportRequest): string {
   return description.join('\n');
 }
 
-// Quoting marks user text as reporter-written, so it can't pass for the attribution.
+// Quoted, with raw HTML disabled, so user text can't leave the quote or pass for the attribution.
 export function quoteMarkdown(text: string): string {
   return text
+    .replaceAll('<', '&lt;')
     .split(/\r\n|\r|\n/)
     .map((line) => `> ${line}`)
     .join('\n');
