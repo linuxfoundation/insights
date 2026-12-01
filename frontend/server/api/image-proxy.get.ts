@@ -119,6 +119,9 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Content-Type', contentType);
     setHeader(event, 'Cache-Control', 'public, max-age=86400, immutable');
     setHeader(event, 'X-Content-Type-Options', 'nosniff');
+    // <img> loads ignore both; opening the URL directly downloads it and never runs script.
+    setHeader(event, 'Content-Disposition', 'attachment');
+    setHeader(event, 'Content-Security-Policy', "default-src 'none'; sandbox");
     return buffer;
   } catch (err: unknown) {
     if (err && typeof err === 'object' && 'statusCode' in err) throw err;

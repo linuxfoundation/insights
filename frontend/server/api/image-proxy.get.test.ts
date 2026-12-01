@@ -55,6 +55,26 @@ describe('GET /api/image-proxy', () => {
     expect([...result]).toEqual([1, 2, 3]);
   });
 
+  it.each(['image/png', 'image/svg+xml'])(
+    'serves %s as a sandboxed download',
+    async (contentType) => {
+      vi.mocked(setHeader).mockClear();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => imageResponse('<svg/>', { 'content-type': contentType })),
+      );
+
+      await handler({} as H3Event);
+
+      const headers = Object.fromEntries(
+        vi.mocked(setHeader).mock.calls.map(([, name, value]) => [name, value]),
+      );
+      expect(headers['Content-Type']).toBe(contentType);
+      expect(headers['Content-Disposition']).toBe('attachment');
+      expect(headers['Content-Security-Policy']).toBe("default-src 'none'; sandbox");
+    },
+  );
+
   it('rejects with 413 from content-length without reading the body', async () => {
     const { body, state } = endlessBody();
     vi.stubGlobal(
