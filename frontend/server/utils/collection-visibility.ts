@@ -4,6 +4,7 @@ import type { H3Event } from 'h3';
 import type { Pool } from 'pg';
 
 import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
+import { invalidateRouteCache } from '~~/server/utils/cache';
 import { getOptionalUser } from '~~/server/utils/jwt';
 
 // Throws 404 unless the collection is public or owned by the signed-in user.
@@ -22,4 +23,12 @@ export async function assertCollectionVisible(event: H3Event, slug: string): Pro
   if (!visible) {
     throw createError({ statusCode: 404, statusMessage: 'Collection not found' });
   }
+}
+
+// Route-cache key prefixes of cached routes that filter by collectionSlug.
+const COLLECTION_FILTERED_ROUTE_KEYS = ['apileaderboard'];
+
+// Drops cached collection-filtered responses once a collection is hidden or deleted.
+export async function invalidateCollectionFilteredCaches(): Promise<void> {
+  await invalidateRouteCache(COLLECTION_FILTERED_ROUTE_KEYS);
 }
