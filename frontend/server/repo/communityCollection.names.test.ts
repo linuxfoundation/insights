@@ -21,6 +21,9 @@ const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
   if (sql.includes('slug = $1') && sql.includes('IS DISTINCT FROM')) {
     return { rows: takenSlugs.includes(params[0] as string) ? [{}] : [] };
   }
+  if (sql.includes('SELECT COUNT(*)::int AS total FROM collections')) {
+    return { rows: [{ total: 0 }] };
+  }
   if (sql.includes('SELECT "ssoUserId"')) {
     return { rows: [{ ssoUserId: OWNER, name: currentName, description: null, isPrivate: true }] };
   }
