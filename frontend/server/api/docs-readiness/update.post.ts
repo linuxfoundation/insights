@@ -9,6 +9,7 @@ import {
   PROCESS_PROJECT_DOCS_READINESS_WORKFLOW,
   type IProcessProjectDocsReadinessParams,
 } from '~~/server/utils/temporal';
+import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface DocsReadinessUpdateRequest {
@@ -45,6 +46,8 @@ export default defineEventHandler(async (event): Promise<DocsReadinessUpdateResp
     }
 
     const project = projectRes.data[0];
+
+    await claimWorkflowTrigger(event, workflowId);
 
     const client = await getTemporalClient();
 

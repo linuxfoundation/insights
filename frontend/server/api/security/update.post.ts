@@ -9,6 +9,7 @@ import {
   UPSERT_OSPS_BASELINE_WORKFLOW,
   type IUpsertOSPSBaselineSecurityInsightsParams,
 } from '~~/server/utils/temporal';
+import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface SecurityUpdateRequest {
@@ -89,6 +90,8 @@ export default defineEventHandler(async (event): Promise<SecurityUpdateResponse 
         statusMessage: 'Repository does not belong to this project',
       });
     }
+
+    await claimWorkflowTrigger(event, workflowId);
 
     // Get temporal client and start the workflow
     const client = await getTemporalClient();
