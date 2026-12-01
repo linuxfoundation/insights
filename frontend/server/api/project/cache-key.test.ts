@@ -34,6 +34,22 @@ describe('GET /api/project cache key', () => {
     expect(keyFor({ pageSize: '999' })).toBe(keyFor({ pageSize: '100' }));
   });
 
+  it('normalizes sort to an allowed field and direction', () => {
+    const base = keyFor({ sort: 'name_asc' });
+    expect(keyFor({ sort: 'name_asc_a' })).toBe(base);
+    expect(keyFor({ sort: 'name_asc_b' })).toBe(base);
+    expect(keyFor({ sort: 'bogus_asc' })).toBe(base);
+    expect(keyFor({ sort: 'name_sideways' })).toBe(base);
+    expect(keyFor({})).toBe(base);
+    expect(keyFor({ sort: 'contributorCount_desc' })).not.toBe(base);
+  });
+
+  it('never shares a key between a rejected healthBreakdown size and a valid one', () => {
+    expect(keyFor({ healthBreakdown: 'true', pageSize: '101' })).not.toBe(
+      keyFor({ healthBreakdown: 'true', pageSize: '100' }),
+    );
+  });
+
   it('keeps known parameters apart', () => {
     expect(keyFor({ pageSize: '20' })).not.toBe(keyFor({ pageSize: '50' }));
     expect(keyFor({ collectionSlug: 'cncf' })).not.toBe(keyFor({}));

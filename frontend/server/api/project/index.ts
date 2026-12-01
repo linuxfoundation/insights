@@ -15,6 +15,35 @@ import type { Pagination } from '~~/types/shared/pagination';
 
 const MAX_HEALTH_BREAKDOWN_PAGE_SIZE = 100;
 const MAX_PAGE_SIZE = 100;
+// Sortable fields documented by projects_list.pipe.
+const SORT_FIELDS = new Set([
+  'id',
+  'name',
+  'slug',
+  'description',
+  'logo',
+  'repositories',
+  'isLF',
+  'widgets',
+  'keywords',
+  'website',
+  'github',
+  'linkedin',
+  'twitter',
+  'score',
+  'rank',
+  'softwareValue',
+  'organizationCount',
+  'contributorCount',
+  'connectedPlatforms',
+  'firstCommit',
+  'repoData',
+  'healthScore',
+  'healthScoreV2',
+  'healthLabel',
+  'healthScoreV2Normalized',
+  'healthMaxScore',
+]);
 
 /**
  * API Endpoint: /api/project
@@ -52,7 +81,8 @@ const MAX_PAGE_SIZE = 100;
  */
 function readProjectListQuery(event: H3Event) {
   const query = getQuery(event);
-  const sort: string = (query?.sort as string) || 'name_asc';
+  const [field, direction] = String(query?.sort || '').split('_');
+  const sort = `${SORT_FIELDS.has(field) ? field : 'name'}_${direction === 'desc' ? 'desc' : 'asc'}`;
   const { page, pageSize } = parsePaginationQuery(query, {
     defaultPageSize: 10,
     maxPageSize: MAX_PAGE_SIZE,
@@ -75,8 +105,13 @@ function readProjectListQuery(event: H3Event) {
 
 // Keys the cache on the parsed parameters, so unknown or junk query values share one entry.
 export function projectListCacheKey(event: H3Event): string {
-  const { requestedPageSize: _requested, ...params } = readProjectListQuery(event);
-  const digest = createHash('sha256').update(JSON.stringify(params)).digest('hex');
+  const { requestedPageSize, ...params } = readProjectListQuery(event);
+  // A request the handler rejects must never share a key with a cacheable one.
+  const oversizedBreakdown =
+    !!params.healthBreakdown && requestedPageSize > MAX_HEALTH_BREAKDOWN_PAGE_SIZE;
+  const digest = createHash('sha256')
+    .update(JSON.stringify({ ...params, oversizedBreakdown }))
+    .digest('hex');
   return `${PROJECT_LIST_CACHE_KEY}${digest}`;
 }
 
