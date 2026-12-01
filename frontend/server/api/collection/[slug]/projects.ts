@@ -5,7 +5,11 @@ import type { Pool } from 'pg';
 import { postToTinybird } from '~~/server/data/tinybird/tinybird';
 import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
 import { getOptionalUser } from '~~/server/utils/jwt';
-import { paginationTotal, paginationHasMore } from '~~/server/utils/pagination';
+import {
+  paginationTotal,
+  paginationHasMore,
+  parsePaginationQuery,
+} from '~~/server/utils/pagination';
 import type { ProjectInsightsTinybird } from '~~/types/project';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -45,8 +49,10 @@ export default defineEventHandler(async (event): Promise<Pagination<unknown> | E
     lastUnderscoreIndex > 0 ? sort.substring(lastUnderscoreIndex + 1) : 'desc';
   const isLfx = query?.isLF === 'true' ? 1 : query?.isLF === 'false' ? 0 : undefined;
 
-  const page: number = Number(query?.page) || 0;
-  const pageSize: number = Number(query?.pageSize) || 10;
+  const { page, pageSize } = parsePaginationQuery(query, {
+    defaultPageSize: 10,
+    maxPageSize: 1000,
+  });
 
   const cmDbPool = event.context.cmDbPool as Pool | undefined;
 

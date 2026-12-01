@@ -4,8 +4,6 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 
 import { useAuth } from '~~/composables/useAuth';
-import type { Collection } from '~~/types/collection';
-import type { Pagination } from '~~/types/shared/pagination';
 
 export type CollectionViewType = 'grid' | 'list';
 
@@ -49,10 +47,7 @@ export const useCollectionsStore = defineStore('collections', () => {
 
   const fetchAndSetLikedCollections = async () => {
     try {
-      const response = await $fetch<Pagination<Collection>>('/api/collection/like', {
-        params: { page: 0, pageSize: 100000 },
-      });
-      const ids = response.data.map((collection) => collection.id);
+      const { ids } = await $fetch<{ ids: string[] }>('/api/collection/like/ids');
       setLikedCollections(ids);
       isLikedCollectionsLoaded.value = true;
     } catch (error) {

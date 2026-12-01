@@ -3,7 +3,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { paginationTotal, paginationHasMore } from './pagination';
+import { paginationTotal, paginationHasMore, parsePaginationQuery } from './pagination';
 
 describe('paginationTotal', () => {
   it('uses rows_before_limit_at_least when present, even when it is 0', () => {
@@ -60,4 +60,38 @@ describe('paginationHasMore', () => {
       paginationHasMore({ rows: 20 }, '0' as unknown as number, '20' as unknown as number),
     ).toBe(true);
   });
+});
+
+describe('parsePaginationQuery', () => {
+  const opts = { defaultPageSize: 10, maxPageSize: 100 };
+
+  it('falls back to the defaults when the values are missing', () => {
+    expect(parsePaginationQuery({}, opts)).toEqual({ page: 0, pageSize: 10 });
+  });
+
+  it('keeps valid integers, including string values from the query string', () => {
+    expect(parsePaginationQuery({ page: '3', pageSize: '25' }, opts)).toEqual({
+      page: 3,
+      pageSize: 25,
+    });
+    expect(parsePaginationQuery({ page: 2, pageSize: 5 }, opts)).toEqual({ page: 2, pageSize: 5 });
+  });
+
+  it('clamps pageSize to the maximum', () => {
+    expect(parsePaginationQuery({ pageSize: '100000' }, opts).pageSize).toBe(100);
+  });
+
+  it.each([['-1'], ['1.5'], ['abc'], ['NaN'], ['Infinity'], [['1', '2']], ['0']])(
+    'falls back to the default for invalid pageSize %j',
+    (value) => {
+      expect(parsePaginationQuery({ pageSize: value }, opts).pageSize).toBe(10);
+    },
+  );
+
+  it.each([['-1'], ['1.5'], ['abc'], ['1e300'], [['1', '2']]])(
+    'falls back to page 0 for invalid page %j',
+    (value) => {
+      expect(parsePaginationQuery({ page: value }, opts).page).toBe(0);
+    },
+  );
 });

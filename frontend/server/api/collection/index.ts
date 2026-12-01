@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 
 import { useRuntimeConfig } from '#imports';
 import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import type { Collection } from '~~/types/collection';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -18,7 +19,7 @@ import type { Pagination } from '~~/types/shared/pagination';
  * - type (string, optional): Filter by type: "community" (has ssoUserId) or "curated" (no ssoUserId).
  * - search (string, optional): Search by name.
  * - page (number, optional): The page number to fetch (default is 0).
- * - pageSize (number, optional): The number of items per page (default is 10).
+ * - pageSize (number, optional): The number of items per page (default is 10, max 100).
  *
  * Response:
  * - page (number): The current page number.
@@ -39,8 +40,7 @@ export default defineEventHandler(async (event): Promise<Pagination<Collection> 
   const [orderByField, orderByDirection] = sort.split('_');
 
   // Pagination parameters
-  const page: number = Number(query?.page) || 0;
-  const pageSize: number = Number(query?.pageSize) || 10;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 10, maxPageSize: 100 });
 
   const cmDbPool = event.context.cmDbPool as Pool | undefined;
 

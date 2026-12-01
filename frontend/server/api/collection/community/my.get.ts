@@ -8,6 +8,7 @@ import {
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
 import { getAuthUsername } from '~~/server/utils/common';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -39,8 +40,10 @@ export default defineEventHandler(
     }
 
     const query = getQuery(event);
-    const page: number = Number(query?.page) || 0;
-    const pageSize: number = Number(query?.pageSize) || 10;
+    const { page, pageSize } = parsePaginationQuery(query, {
+      defaultPageSize: 10,
+      maxPageSize: 100,
+    });
 
     try {
       const username = getAuthUsername(user.sub);

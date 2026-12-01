@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import { CollectionLikeRepository, type LikedCollection } from '~~/server/repo/collectionLike.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
 import { getAuthUsername } from '~~/server/utils/common';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -14,7 +15,7 @@ import type { Pagination } from '~~/types/shared/pagination';
  *
  * Query Parameters:
  * - page (number, optional): The page number to fetch (default is 0).
- * - pageSize (number, optional): The number of items per page (default is 10).
+ * - pageSize (number, optional): The number of items per page (default is 10, max 100).
  *
  * Response:
  * - 200: Paginated list of liked collections with author, name, description, logo, project count, and updatedAt
@@ -35,8 +36,7 @@ export default defineEventHandler(async (event): Promise<Pagination<LikedCollect
   }
 
   const query = getQuery(event);
-  const page: number = Number(query?.page) || 0;
-  const pageSize: number = Number(query?.pageSize) || 10;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 10, maxPageSize: 100 });
 
   try {
     const username = getAuthUsername(user.sub);

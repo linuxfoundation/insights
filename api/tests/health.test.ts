@@ -174,6 +174,7 @@ describe('getCmPool', () => {
         user: 'reader',
         password: 'secret',
         ssl: true,
+        statementTimeoutMs: 30_000,
       },
     ]);
   });
