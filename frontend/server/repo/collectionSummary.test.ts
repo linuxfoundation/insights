@@ -56,6 +56,26 @@ describe('fetchCollectionSummaries', () => {
     expect(sql).toContain('<= 5');
     expect(sql).not.toContain('r.url');
   });
+
+  it('filters disabled projects and prefers starred ones only when asked', async () => {
+    const on = createPool([]);
+    await fetchCollectionSummaries(on.pool, ['c1'], {
+      enabledProjectsOnly: true,
+      preferStarred: true,
+    });
+    const onSql = on.query.mock.calls.map(([s]) => String(s)).join('\n');
+    expect(onSql).toContain('ip.enabled = true');
+    expect(onSql).toContain('NOT "hasStarred" OR starred');
+
+    const off = createPool([]);
+    await fetchCollectionSummaries(off.pool, ['c1'], {
+      enabledProjectsOnly: false,
+      preferStarred: false,
+    });
+    const offSql = off.query.mock.calls.map(([s]) => String(s)).join('\n');
+    expect(offSql).not.toContain('ip.enabled = true');
+    expect(offSql).not.toContain('NOT "hasStarred" OR starred');
+  });
 });
 
 describe('list payloads', () => {

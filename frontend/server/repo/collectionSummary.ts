@@ -31,7 +31,7 @@ export async function fetchCollectionSummaries(
          JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" ${enabledFilter}
          WHERE cip."collectionId" = ANY($1) AND cip."deletedAt" IS NULL
        ), ranked AS (
-         SELECT *, ROW_NUMBER() OVER (PARTITION BY "collectionId" ORDER BY name, slug) AS rn
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY "collectionId" ORDER BY lower(name), name, slug) AS rn
          FROM projects
          ${starredFilter}
        )

@@ -40,6 +40,7 @@ export function getCmPool(): Pool {
       user: requiredEnv('API_CM_DB_USERNAME'),
       password: requiredEnv('API_CM_DB_PASSWORD'),
       ssl: process.env.API_CM_DB_SSL !== 'false',
+      statementTimeoutMs: 30_000,
     });
   }
   return pool;
