@@ -24,23 +24,36 @@ describe('renderMentionBody', () => {
     expect(dom.textContent).toContain('click');
   });
 
-  it('keeps text formatting but strips attributes', () => {
+  it('keeps text formatting but strips attributes, including data- and aria-', () => {
     const html = renderMentionBody(
-      '<p class="x" style="position:fixed">Hi <strong onclick="x()">there</strong> <code>npm i</code></p>',
+      '<p class="x" style="position:fixed" data-v-123 aria-hidden="true">Hi <strong onclick="x()">there</strong> <code>npm i</code></p>',
       1000,
     );
 
     expect(html).toBe('<p>Hi <strong>there</strong> <code>npm i</code></p>');
   });
 
-  it('truncates before sanitizing so no tag is left unterminated', () => {
+  it('drops svg and math content', () => {
+    expect(
+      renderMentionBody('<svg><style>x</style><a href="javascript:alert(1)">y</a></svg>', 1000),
+    ).toBe('');
+    expect(renderMentionBody('<math><mi><style>x</style></mi></math>', 1000)).toBe('');
+  });
+
+  it('truncates visible text so markup does not eat the budget', () => {
     const body = `<p>${'a'.repeat(140)}<strong>${'b'.repeat(200)}</strong></p>`;
-    for (const max of [150, 300]) {
-      const html = renderMentionBody(body, max);
-      expect(toDom(html).innerHTML).toBe(html);
-      expect(html.startsWith('<p>')).toBe(true);
-      expect(html.endsWith('</p>')).toBe(true);
-    }
+
+    expect(renderMentionBody(body, 150)).toBe(
+      `<p>${'a'.repeat(140)}<strong>${'b'.repeat(10)}...</strong></p>`,
+    );
+    expect(
+      renderMentionBody(`<a href="https://x.example/${'x'.repeat(320)}">link</a> real text`, 300),
+    ).toBe('link real text');
+  });
+
+  it('cuts on characters, not UTF-16 units or entities', () => {
+    expect(renderMentionBody('a &amp; b', 3)).toBe('a &amp;...');
+    expect(renderMentionBody('🚀🚀🚀', 2)).toBe('🚀🚀...');
   });
 
   it('returns an empty string for missing bodies', () => {

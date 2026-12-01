@@ -6,11 +6,34 @@ import DOMPurify from 'isomorphic-dompurify';
 const MENTION_BODY_PROFILE = {
   ALLOWED_TAGS: ['p', 'br', 'b', 'strong', 'i', 'em', 'code'],
   ALLOWED_ATTR: [],
+  ALLOW_DATA_ATTR: false,
+  ALLOW_ARIA_ATTR: false,
 };
 
-// Truncates before sanitizing so the v-html string is always complete sanitizer output.
+const TEXT_NODE = 3;
+
+// Cuts visible text to the budget inside the sanitized DOM; returns the budget left.
+const truncateText = (node: Node, budget: number): number => {
+  for (const child of Array.from(node.childNodes)) {
+    if (budget <= 0) {
+      child.remove();
+    } else if (child.nodeType === TEXT_NODE) {
+      const chars = Array.from(child.textContent ?? '');
+      if (chars.length > budget) child.textContent = `${chars.slice(0, budget).join('')}...`;
+      budget -= chars.length;
+    } else {
+      budget = truncateText(child, budget);
+    }
+  }
+  return budget;
+};
+
 export const renderMentionBody = (body: string | null | undefined, maxLength: number): string => {
   if (!body) return '';
-  const truncated = body.length <= maxLength ? body : `${body.substring(0, maxLength)}...`;
-  return DOMPurify.sanitize(truncated, MENTION_BODY_PROFILE);
+  const root = DOMPurify.sanitize(body, {
+    ...MENTION_BODY_PROFILE,
+    RETURN_DOM: true,
+  }) as HTMLElement;
+  truncateText(root, maxLength);
+  return root.innerHTML;
 };
