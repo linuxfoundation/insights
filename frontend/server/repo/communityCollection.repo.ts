@@ -1,5 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { randomBytes } from 'node:crypto';
+
 import type { Pool, PoolClient } from 'pg';
 
 import { generateSlug } from '~~/server/utils/common';
@@ -78,19 +80,16 @@ export class CommunityCollectionRepository {
         });
       }
 
+      await this.assertNameNotCurated(client, input.name);
+      const slug = await this.availableSlug(client, input.name);
+
       const collectionResult = await client.query(
         `
         INSERT INTO collections (name, description, slug, "isPrivate", "ssoUserId", starred)
         VALUES ($1, $2, $3, $4, $5, false)
         RETURNING *
       `,
-        [
-          input.name,
-          input.description ?? null,
-          generateSlug(input.name),
-          input.isPrivate ?? false,
-          input.ssoUserId,
-        ],
+        [input.name, input.description ?? null, slug, input.isPrivate ?? false, input.ssoUserId],
       );
 
       collectionId = collectionResult.rows[0].id;
@@ -135,13 +134,17 @@ export class CommunityCollectionRepository {
       const values: unknown[] = [];
       let paramIndex = 1;
 
-      if (collectionData.name !== undefined) {
+      // An unchanged name keeps its slug, so a suffixed collection's URL survives other edits.
+      const current = await client.query(`SELECT name FROM collections WHERE id = $1`, [id]);
+      if (collectionData.name !== undefined && collectionData.name !== current.rows[0]?.name) {
+        await this.assertNameNotCurated(client, collectionData.name);
+
         fields.push(`name = $${paramIndex}`);
         values.push(collectionData.name);
         paramIndex++;
 
         fields.push(`slug = $${paramIndex}`);
-        values.push(generateSlug(collectionData.name));
+        values.push(await this.availableSlug(client, collectionData.name, id));
         paramIndex++;
       }
 
@@ -572,6 +575,38 @@ export class CommunityCollectionRepository {
       ),
       repositoryUrls: reposResult.rows.map((r: { url: string }) => r.url),
     };
+  }
+
+  // Curated collections are public, so reserving their names reveals nothing.
+  private async assertNameNotCurated(client: PoolClient, name: string): Promise<void> {
+    const result = await client.query(
+      `SELECT 1 FROM collections
+       WHERE name = $1 AND "ssoUserId" IS NULL AND "deletedAt" IS NULL
+       LIMIT 1`,
+      [name],
+    );
+    if (result.rows.length > 0) {
+      throw createError({
+        statusCode: 409,
+        statusMessage: 'A collection with this name already exists',
+      });
+    }
+  }
+
+  // Suffixes a taken slug instead of failing, so the response doesn't depend on hidden collections.
+  private async availableSlug(
+    client: PoolClient,
+    name: string,
+    collectionId: string | null = null,
+  ): Promise<string> {
+    const slug = generateSlug(name);
+    const taken = await client.query(
+      `SELECT 1 FROM collections
+       WHERE slug = $1 AND "deletedAt" IS NULL AND id IS DISTINCT FROM $2::uuid
+       LIMIT 1`,
+      [slug, collectionId],
+    );
+    return taken.rows.length > 0 ? `${slug}-${randomBytes(3).toString('hex')}` : slug;
   }
 
   private async validateOwnership(

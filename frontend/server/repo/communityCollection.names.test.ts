@@ -1,0 +1,111 @@
+// Copyright (c) 2025 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+import type { Pool } from 'pg';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { CommunityCollectionRepository } from './communityCollection.repo';
+
+const ID = '00000000-0000-0000-0000-000000000001';
+const OWNER = 'auth0|owner';
+
+// Answers by SQL shape: which names are curated, which slugs are taken by other rows.
+let curatedNames: string[] = [];
+let takenSlugs: string[] = [];
+let currentName = 'Old Name';
+const writes: { sql: string; params: unknown[] }[] = [];
+
+const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
+  if (sql.includes('"ssoUserId" IS NULL') && sql.includes('name = $1')) {
+    return { rows: curatedNames.includes(params[0] as string) ? [{}] : [] };
+  }
+  if (sql.includes('slug = $1') && sql.includes('IS DISTINCT FROM')) {
+    return { rows: takenSlugs.includes(params[0] as string) ? [{}] : [] };
+  }
+  if (sql.includes('SELECT name FROM collections')) {
+    return { rows: [{ name: currentName }] };
+  }
+  if (sql.includes('SELECT "ssoUserId" FROM collections')) {
+    return { rows: [{ ssoUserId: OWNER }] };
+  }
+  if (sql.includes('INSERT INTO collections') || sql.includes('UPDATE collections')) {
+    writes.push({ sql, params });
+    return { rows: [{ id: ID }] };
+  }
+  return { rows: [] };
+});
+
+const pool = {
+  connect: async () => ({ query: clientQuery, release: () => {} }),
+  query: vi.fn(async (sql: string) =>
+    sql.includes('SELECT * FROM collections') ? { rows: [{ id: ID }] } : { rows: [] },
+  ),
+} as unknown as Pool;
+const repo = new CommunityCollectionRepository(pool);
+
+beforeEach(() => {
+  curatedNames = [];
+  takenSlugs = [];
+  currentName = 'Old Name';
+  writes.length = 0;
+  clientQuery.mockClear();
+});
+
+const insertedSlug = () => writes.find((w) => w.sql.includes('INSERT'))!.params[2] as string;
+
+describe('create', () => {
+  it('keeps the plain slug when it is free', async () => {
+    await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
+    expect(insertedSlug()).toBe('my-stack');
+  });
+
+  it('suffixes the slug instead of failing when another collection holds it', async () => {
+    takenSlugs = ['my-stack'];
+    await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
+    expect(insertedSlug()).toMatch(/^my-stack-[0-9a-f]{6}$/);
+  });
+
+  it('answers 409 for a curated collection name', async () => {
+    curatedNames = ['CNCF'];
+    await expect(repo.create({ name: 'CNCF', ssoUserId: OWNER })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(writes).toHaveLength(0);
+  });
+});
+
+describe('update', () => {
+  const updatedSlug = () => {
+    const write = writes.find((w) => w.sql.includes('UPDATE'))!;
+    return write.params[1];
+  };
+
+  it('checks the new slug against other collections only', async () => {
+    await repo.update(ID, OWNER, { name: 'Renamed' });
+    const slugCheck = clientQuery.mock.calls.find(([sql]) => sql.includes('IS DISTINCT FROM'))!;
+    expect(slugCheck[1]).toEqual(['renamed', ID]);
+    expect(updatedSlug()).toBe('renamed');
+  });
+
+  it('suffixes a taken slug on rename', async () => {
+    takenSlugs = ['renamed'];
+    await repo.update(ID, OWNER, { name: 'Renamed' });
+    expect(updatedSlug()).toMatch(/^renamed-[0-9a-f]{6}$/);
+  });
+
+  it('keeps the slug when the name is unchanged', async () => {
+    currentName = 'My Stack';
+    takenSlugs = ['my-stack'];
+    await repo.update(ID, OWNER, { name: 'My Stack', description: 'new text' });
+    const write = writes.find((w) => w.sql.includes('UPDATE'))!;
+    expect(write.sql).not.toContain('slug =');
+    expect(write.sql).not.toContain('name =');
+  });
+
+  it('answers 409 when renaming to a curated collection name', async () => {
+    curatedNames = ['CNCF'];
+    await expect(repo.update(ID, OWNER, { name: 'CNCF' })).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(writes).toHaveLength(0);
+  });
+});
