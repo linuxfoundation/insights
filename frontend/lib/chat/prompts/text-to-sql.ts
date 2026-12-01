@@ -49,6 +49,7 @@ Instructions:
 5. Your final response MUST contain the SQL query in markdown code block
 6. **IMPORTANT: Always add LIMIT 100 to your query unless a specific limit is mentioned**
 7. Query only these tables: ${COPILOT_SQL_TABLES.join(', ')}. Rows are limited to the current project automatically.
+8. Do not quote identifiers with double quotes or backticks; use plain aliases such as total_prs.
 
 CRITICAL: After understanding the schema, stop using tools and write the SQL query!
 

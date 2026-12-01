@@ -47,10 +47,10 @@ describe('buildScopedCopilotSql', () => {
     expect(out).toContain('LEFT JOIN activityTypes t');
   });
 
-  it('strips comments and accepts format(), quoted aliases and IN lists', () => {
+  it('strips comments and accepts format() and IN lists', () => {
     const out = scoped(
-      '-- top contributors\nSELECT format(\'{} {}\', type, platform) AS "Label", count() AS "Total" ' +
-        "FROM activityRelations_data_copilot /* scoped */ WHERE type IN ('a', 'b') AND platform NOT IN ('x') GROUP BY \"Label\"",
+      "-- top contributors\nSELECT format('{} {}', type, platform) AS label, count() AS total " +
+        "FROM activityRelations_data_copilot /* scoped */ WHERE type IN ('a', 'b') AND platform NOT IN ('x') GROUP BY label",
     );
     expect(out).not.toContain('--');
     expect(out).toContain(`FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter})`);
@@ -125,7 +125,19 @@ describe('buildScopedCopilotSql', () => {
     ],
     ['IN with a quoted table', 'SELECT * FROM activityTypes WHERE 1 IN "members_sorted"'],
     ['in() with a quoted table', 'SELECT * FROM activityTypes WHERE in(1, "members_sorted")'],
-    ['a tilde', 'SELECT 1 ~ 2 FROM activityTypes'],
+    ['a quoted alias', 'SELECT count() AS "Total" FROM activityTypes'],
+    ['a spaced quoted function call', `SELECT "dictGet" ('d', 'x', 1) FROM activityTypes`],
+    ['a quoted name in parentheses after FROM', 'SELECT * FROM ("issues_analyzed")'],
+    ['a doubly parenthesized table', 'SELECT * FROM ((issues_analyzed))'],
+    [
+      'a parenthesized aliased JOIN target',
+      'SELECT * FROM activityTypes a JOIN (issues_analyzed AS t) ON 1',
+    ],
+    [
+      'a UNION before a parenthesis',
+      'SELECT 1 FROM activityTypes) UNION (SELECT 1 FROM activityTypes',
+    ],
+    ['unbalanced parentheses', 'SELECT (1 FROM activityTypes'],
     ['a write statement', 'INSERT INTO activityTypes SELECT * FROM activityTypes'],
     ['a SETTINGS override', 'SELECT * FROM activityTypes SETTINGS max_execution_time = 999'],
     ['a FORMAT clause', 'SELECT * FROM activityTypes FORMAT CSV'],
