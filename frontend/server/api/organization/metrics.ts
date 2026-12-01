@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import { OrgDashContributors } from '~~/types/organization-dashboard';
 
 export default defineEventHandler(async (event): Promise<OrgDashContributors[]> => {
@@ -11,8 +12,7 @@ export default defineEventHandler(async (event): Promise<OrgDashContributors[]> 
     : query.organizationIds
       ? [query.organizationIds]
       : undefined;
-  const page: number = (query.page as number) || 0;
-  const pageSize: number = (query.pageSize as number) || 20;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 20, maxPageSize: 100 });
 
   try {
     const res = await fetchFromTinybird<OrgDashContributors[]>('/v0/pipes/org_dash_metrics.json', {
