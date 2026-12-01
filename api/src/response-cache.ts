@@ -11,7 +11,7 @@ import type {
   RouteOptions,
 } from 'fastify';
 
-import { dropRedisClient, getRedisClient, withTimeout } from './clients/redis.js';
+import { dropRedisClient, getRedisClient, withTimeout, type RedisClient } from './clients/redis.js';
 import { count } from './metrics.js';
 
 // The two tiers of frontend/setup/caching.ts (ADR-0013).
@@ -31,6 +31,12 @@ const COLLECTION_METRIC_ROUTES = /^\/collections\/:slug\/(contributors|developme
 const MAX_ENTRY_BYTES = 1_000_000;
 // A Redis that stops answering costs a request at most this before it falls back to Tinybird.
 const REDIS_TIMEOUT_MS = 200;
+// Caps what each TTL tier's entries hold in the shared Redis, however many distinct keys callers ask for.
+export const CACHE_BUDGET_BYTES = 512 * 1024 ** 2;
+// Redis's own per-key and expiry overhead, so a tiny body still counts at its real cost.
+const KEY_OVERHEAD_BYTES = 128;
+// Room for pod and Redis clocks that disagree about where a window ends.
+const CLOCK_SKEW_SECONDS = 60;
 
 type Lookup = 'hit' | 'miss' | 'bypass';
 
@@ -71,6 +77,36 @@ export function cacheKey(
     .update(JSON.stringify(sortedKeys({ params, query: declared })))
     .digest('hex');
   return `insights-api:cache:${process.env.API_BUILD_SHA || 'local'}:${routeUrl}:${digest}`;
+}
+
+// Bytes written per TTL-long window; a live entry was written in the current or previous one.
+const budgetKey = (ttl: number, window: number) => `insights-api:cache-bytes:${ttl}:${window}`;
+const windowOf = (now: number, ttl: number) => Math.floor(now / 1000 / ttl);
+
+// Returns false, writing nothing, when the entry would take the cache past its budget.
+export async function storeEntry(
+  redis: RedisClient,
+  key: string,
+  entry: string,
+  ttl: number,
+  now = Date.now(),
+): Promise<boolean> {
+  const size = Buffer.byteLength(entry) + Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
+  const window = windowOf(now, ttl);
+  const counters = [budgetKey(ttl, window), budgetKey(ttl, window - 1)];
+  // Separate reads and writes let concurrent misses overshoot by at most one entry each.
+  const used = (await redis.mGet(counters)).reduce((sum, value) => sum + Number(value ?? 0), 0);
+  if (used + size > CACHE_BUDGET_BYTES) {
+    return false;
+  }
+  const counter = budgetKey(ttl, window);
+  await redis
+    .multi()
+    .set(key, entry, { expiration: { type: 'EX', value: ttl } })
+    .incrBy(counter, size)
+    .expire(counter, 2 * ttl + CLOCK_SKEW_SECONDS)
+    .exec();
+  return true;
 }
 
 function report(route: string, lookup: Lookup): void {
@@ -140,11 +176,14 @@ export function cacheResponses(log: FastifyBaseLogger) {
       const entry = reply.serialize(body);
       try {
         if (typeof entry === 'string' && Buffer.byteLength(entry) <= MAX_ENTRY_BYTES) {
-          await withTimeout(
-            redis.set(key, entry, { expiration: { type: 'EX', value: ttl } }),
+          const stored = await withTimeout(
+            storeEntry(redis, key, entry, ttl),
             REDIS_TIMEOUT_MS,
             abandon,
           );
+          if (!stored) {
+            count('cache.budget_skips', { endpoint: route.url });
+          }
         }
       } catch (err: unknown) {
         request.log.warn({ err }, 'Response cache write failed');
