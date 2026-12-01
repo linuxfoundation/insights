@@ -78,21 +78,27 @@ describe('GET /api/image-proxy', () => {
     expect(state.bytesPulled).toBeLessThanOrEqual(MAX_BYTES + 2 * CHUNK.byteLength);
   });
 
-  it('rejects requests beyond the concurrent fetch ceiling', async () => {
+  it('queues requests past the fetch ceiling and rejects once the queue is full', async () => {
     const pending: Array<(res: Response) => void> = [];
-    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => pending.push(resolve)));
+    const fetchMock = vi.fn((): Promise<Response> => {
+      if (pending.length < 16) return new Promise((resolve) => pending.push(resolve));
+      return Promise.resolve(imageResponse(new Uint8Array([1])));
+    });
     vi.stubGlobal('fetch', fetchMock);
+    vi.mocked(setHeader).mockClear();
 
-    const inFlight = Array.from({ length: 16 }, () => handler({} as H3Event));
+    const accepted = Array.from({ length: 16 + 32 }, () => handler({} as H3Event));
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(16));
 
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 503 });
+    expect(setHeader).toHaveBeenCalledWith(expect.anything(), 'Retry-After', 1);
     expect(fetchMock).toHaveBeenCalledTimes(16);
 
     pending.forEach((resolve) => resolve(imageResponse(new Uint8Array([1]))));
-    await Promise.all(inFlight);
+    const results = await Promise.all(accepted);
 
-    fetchMock.mockImplementationOnce(async () => imageResponse(new Uint8Array([1])));
+    expect(results.every((r) => Buffer.isBuffer(r))).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(48);
     await expect(handler({} as H3Event)).resolves.toBeInstanceOf(Buffer);
   });
 });

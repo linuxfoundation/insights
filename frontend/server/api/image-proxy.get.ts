@@ -6,8 +6,27 @@
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_FETCHES = 16;
+const MAX_QUEUED_FETCHES = 32;
 
 let activeFetches = 0;
+const waiting: Array<() => void> = [];
+
+async function acquireSlot(): Promise<boolean> {
+  if (activeFetches < MAX_CONCURRENT_FETCHES) {
+    activeFetches++;
+    return true;
+  }
+  if (waiting.length >= MAX_QUEUED_FETCHES) return false;
+  // The releasing request hands its slot straight to us, so activeFetches stays as is.
+  await new Promise<void>((resolve) => waiting.push(resolve));
+  return true;
+}
+
+function releaseSlot() {
+  const next = waiting.shift();
+  if (next) next();
+  else activeFetches--;
+}
 
 const PRIVATE_HOST_PATTERNS = [
   /^localhost$/i,
@@ -67,11 +86,10 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Host not allowed' });
   }
 
-  if (activeFetches >= MAX_CONCURRENT_FETCHES) {
+  if (!(await acquireSlot())) {
     setHeader(event, 'Retry-After', 1);
     throw createError({ statusCode: 503, statusMessage: 'Too many image requests' });
   }
-  activeFetches++;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -109,6 +127,6 @@ export default defineEventHandler(async (event) => {
     clearTimeout(timeout);
     // Drops any unread upstream body (rejected responses); a no-op once the body is fully read.
     controller.abort();
-    activeFetches--;
+    releaseSlot();
   }
 });
