@@ -10,7 +10,7 @@ import { lfxColors } from '~/config/styles/colors';
 
 import { analyzeDataForChart, shouldStackBars, normalizeDataForChart } from './analysis';
 import sampleConfig from './base-config';
-import { outputSchema } from './types';
+import { configSchema, outputSchema } from './types';
 import type { Config, DataMapping, Result } from './types';
 
 const bedrock = createAmazonBedrock({
@@ -115,9 +115,7 @@ export async function generateChartConfig(
       });
     }
 
-    const finalConfig = chartConfig;
-
-    return { config: finalConfig, dataMapping };
+    return { config: configSchema.parse(chartConfig), dataMapping };
   } catch (e) {
     console.error('Chart generation failed, using fallback', e);
     // Smart fallback
@@ -155,7 +153,7 @@ export async function modifyChartConfig(
       chartConfig.color = currentConfig.color;
     }
 
-    return { config: chartConfig, dataMapping };
+    return { config: configSchema.parse(chartConfig), dataMapping };
   } catch (e) {
     console.error('Failed to modify chart config', e);
     throw new Error('Failed to modify chart configuration');

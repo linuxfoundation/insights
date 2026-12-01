@@ -63,6 +63,7 @@ import { defaultSeriesLineStyle } from '~/components/uikit/chart/configs/line.ar
 import { convertToGradientColor } from '~/components/uikit/chart/helpers/chart-helpers';
 import { hexToRgba } from '~/components/uikit/chart/helpers/chart-helpers';
 import { lfxColors } from '~/config/styles/colors';
+import { parseChartConfig } from '~~/lib/chat/chart/types';
 import type { Config, DataMapping } from '~~/lib/chat/chart/types';
 
 import { copilotApiService } from '../../store/copilot.api.service';
@@ -128,8 +129,10 @@ const generateChart = async () => {
     const response = await copilotApiService.callChartApi(props.data, props.conversationId);
     const data = await response.json();
 
-    if (data.config && data.success && data.dataMapping) {
-      chartConfig.value = applySeriesStyle(patchChartData(data.config, data.dataMapping)) as Config;
+    const config = parseChartConfig(data.config);
+
+    if (config && data.success && data.dataMapping) {
+      chartConfig.value = applySeriesStyle(patchChartData(config, data.dataMapping)) as Config;
     } else {
       isError.value = true;
       errorType.value = data.isMetric ? 'chart-empty' : 'chart-error';
