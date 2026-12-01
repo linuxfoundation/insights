@@ -11,6 +11,7 @@ import { type DecodedIdToken } from '~~/types/auth/auth-jwt.types';
 
 import { InsightsSsoUserRepository } from '../../repo/insightsSsoUser.repo';
 import { SecurityAuditRepository } from '../../repo/securityAudit.repo';
+import { flowCookieOptions, sessionCookieOptions } from '../../utils/auth-cookies';
 import { signRefreshCookie } from '../../utils/auth-refresh';
 import { getAuthUsername } from '../../utils/common';
 import { hasLfxInsightsPermission, isLfInsightsTeamMember } from '../../utils/jwt';
@@ -19,8 +20,6 @@ import { ssoFrameResponse } from '../../utils/sso-frame';
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const query = getQuery(event);
-
-  const isProduction = process.env.NUXT_APP_ENV === 'production';
   // Validate redirect URL from cookie (defense in depth - also validated at login)
   const rawRedirectTo = getCookie(event, 'auth_redirect_to');
   const insightsDbPool = event.context.insightsDbPool as Pool;
@@ -93,7 +92,7 @@ export default defineEventHandler(async (event) => {
       // Stale or missing PKCE cookie (direct navigation to callback, bot crawl, etc.)
       // Restart the login flow rather than showing an error page.
       if (isFrame) return ssoFrameResponse(event, 'none');
-      deleteCookie(event, 'auth_pkce');
+      deleteCookie(event, 'auth_pkce', flowCookieOptions);
       return sendRedirect(event, '/api/auth/login');
     }
 
@@ -101,7 +100,7 @@ export default defineEventHandler(async (event) => {
     if (!storedState || storedState !== query.state) {
       // State mismatch: multi-tab login or cookie race — restart cleanly.
       if (isFrame) return ssoFrameResponse(event, 'none');
-      deleteCookie(event, 'auth_pkce');
+      deleteCookie(event, 'auth_pkce', flowCookieOptions);
       return sendRedirect(event, '/api/auth/login');
     }
 
@@ -123,8 +122,8 @@ export default defineEventHandler(async (event) => {
     });
 
     // Clean up temporary cookies
-    deleteCookie(event, 'auth_pkce');
-    deleteCookie(event, 'auth_redirect_to');
+    deleteCookie(event, 'auth_pkce', flowCookieOptions);
+    deleteCookie(event, 'auth_redirect_to', flowCookieOptions);
 
     // Validate client secret
     if (!config.auth0ClientSecret) {
@@ -175,14 +174,7 @@ export default defineEventHandler(async (event) => {
 
     // Define consistent cookie options for the OIDC token
     const tokenCookieOptions = {
-      httpOnly: true,
-      secure: isProduction,
-      // Use 'none' for production to ensure cross-site compatibility with Auth0 redirects
-      sameSite: 'lax' as const,
-      path: '/',
-      // Force domain for production to ensure cookies work across proxy inconsistencies.
-      // Elsewhere the cookie stays host-only, so it works on localhost and any staging host.
-      ...(isProduction && { domain: config.auth0CookieDomain }),
+      ...sessionCookieOptions(),
       maxAge: tokenResponse.expires_in || 86400, // Default to 24 hours
     };
 
@@ -236,7 +228,7 @@ export default defineEventHandler(async (event) => {
     const oauthError = error as { code?: string; error?: string };
     if (oauthError?.code === 'OAUTH_RESPONSE_BODY_ERROR' && oauthError?.error === 'invalid_grant') {
       if (isFrame) return ssoFrameResponse(event, 'none');
-      deleteCookie(event, 'auth_pkce');
+      deleteCookie(event, 'auth_pkce', flowCookieOptions);
       return sendRedirect(event, '/api/auth/login');
     }
 
@@ -245,10 +237,10 @@ export default defineEventHandler(async (event) => {
     if (isFrame) return ssoFrameResponse(event, 'none');
 
     // Clean up all auth cookies on unrecoverable error
-    deleteCookie(event, 'auth_pkce');
-    deleteCookie(event, 'auth_redirect_to');
-    deleteCookie(event, 'insights_oidc_token');
-    deleteCookie(event, 'insights_refresh_token');
+    deleteCookie(event, 'auth_pkce', flowCookieOptions);
+    deleteCookie(event, 'auth_redirect_to', flowCookieOptions);
+    deleteCookie(event, 'insights_oidc_token', sessionCookieOptions());
+    deleteCookie(event, 'insights_refresh_token', sessionCookieOptions());
 
     let errorMessage = 'Authentication callback error';
     let errorCode = 500;

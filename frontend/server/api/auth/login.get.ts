@@ -11,23 +11,20 @@ import {
 import { Pool } from 'pg';
 
 import { SecurityAuditRepository } from '../../repo/securityAudit.repo';
+import { flowCookieOptions } from '../../utils/auth-cookies';
 import { isValidRedirectUrl, toSafeRelativePath } from '../../utils/redirect';
 import { ssoFrameResponse } from '../../utils/sso-frame';
 
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig();
   const query = getQuery(event);
-  const isProduction = process.env.NUXT_APP_ENV === 'production';
   const userAgent = getHeader(event, 'user-agent') || '';
   const acceptHeader = getHeader(event, 'accept') || '';
   const isBrowserRequest = userAgent.includes('Mozilla') && acceptHeader.includes('text/html');
   const isFrame = query.silent === 'true' && query.mode === 'frame';
 
   const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax' as const,
-    path: '/',
+    ...flowCookieOptions,
     // Silent attempts get a short window, matching SILENT_LOGIN_ATTEMPT_TTL_MS in useAuth.ts
     maxAge: query.silent === 'true' ? 60 * 2 : 60 * 15,
     // Host-only: a Domain that doesn't match the host is dropped by the browser,
