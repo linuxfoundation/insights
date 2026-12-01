@@ -65,7 +65,7 @@ async function fetchPublic(target: URL, signal: AbortSignal): Promise<IncomingMe
     const res = await get(target, signal);
     const location = res.headers.location;
     if (!res.statusCode || res.statusCode < 300 || res.statusCode >= 400 || !location) return res;
-    res.resume();
+    res.destroy();
     if (hop >= MAX_REDIRECTS) {
       throw createError({ statusCode: 502, statusMessage: 'Too many redirects' });
     }
