@@ -17,6 +17,7 @@ type Row = { collectionId: string; id: string; deletedAt: Date | null };
 function createDb(collectionCount = 0) {
   const projects: Row[] = [];
   const repos: Row[] = [];
+  const writes = { count: 0 };
   const knownProjects = new Set(['p1', 'p2', 'p3', 'p4']);
   const knownRepos: Record<string, string> = { u1: 'r1', u2: 'r2', u3: 'r3' };
 
@@ -51,6 +52,7 @@ function createDb(collectionCount = 0) {
           .at(-1);
         if (row) {
           row.deletedAt = null;
+          writes.count++;
           revived.push({ [idCol]: id });
         }
       }
@@ -61,6 +63,7 @@ function createDb(collectionCount = 0) {
       for (const r of table) {
         if (r.collectionId === params[0] && !r.deletedAt && !wanted.includes(r.id)) {
           r.deletedAt = new Date();
+          writes.count++;
         }
       }
       return { rows: [] };
@@ -75,6 +78,7 @@ function createDb(collectionCount = 0) {
     if (sql.startsWith('INSERT INTO "collections')) {
       for (const id of params.slice(1) as string[]) {
         table.push({ collectionId: params[0] as string, id, deletedAt: null });
+        writes.count++;
       }
       return { rows: [] };
     }
@@ -94,7 +98,7 @@ function createDb(collectionCount = 0) {
       .map((r) => r.id)
       .sort();
 
-  return { repo, projects, repos, active };
+  return { repo, projects, repos, active, writes };
 }
 
 describe('community collection membership writes', () => {
@@ -114,23 +118,28 @@ describe('community collection membership writes', () => {
   });
 
   it('does not add rows when the same update is repeated', async () => {
-    const { repo, projects, repos } = createDb();
+    const { repo, projects, repos, writes } = createDb();
     const input = { projects: ['p1', 'p2'], repositoryUrls: ['u1', 'u2'] };
 
     await repo.update('c1', 'u', input);
+    writes.count = 0;
     await repo.update('c1', 'u', input);
     await repo.update('c1', 'u', input);
 
+    expect(writes.count).toBe(0);
     expect(projects).toHaveLength(2);
     expect(repos).toHaveLength(2);
   });
 
   it('writes only the members that changed', async () => {
-    const { repo, projects, repos, active } = createDb();
+    const { repo, projects, repos, active, writes } = createDb();
     await repo.update('c1', 'u', { projects: ['p1', 'p2'], repositoryUrls: ['u1', 'u2'] });
+    writes.count = 0;
 
     await repo.update('c1', 'u', { projects: ['p2', 'p3'], repositoryUrls: ['u2', 'u3'] });
 
+    // One removal and one addition per table.
+    expect(writes.count).toBe(4);
     expect(active(projects)).toEqual(['p2', 'p3']);
     expect(active(repos)).toEqual(['r2', 'r3']);
     expect(projects).toHaveLength(3);
