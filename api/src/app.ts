@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: MIT
 import fastifySwagger from '@fastify/swagger';
 import { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify, { LogController, type FastifyInstance } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyRequest } from 'fastify';
 import type { JWTVerifyGetKey } from 'jose';
 
 import { authenticate } from './auth.js';
 import { useTinybirdLog } from './clients/tinybird.js';
 import { healthRoutes } from './health.js';
 import { notFoundHandler } from './lib/errors.js';
+import { checkBucketCount } from './lib/period.js';
 import { rateLimit } from './rate-limit.js';
 import { cacheResponses } from './response-cache.js';
 import { recordRequest, tagCaller } from './telemetry.js';
@@ -75,6 +76,16 @@ function prunedComponents(components: ComponentSections, paths: unknown): Compon
           ),
     ]),
   );
+}
+
+// Runs after validation, so the dates and granularity are already well formed.
+async function limitSeriesBuckets(request: FastifyRequest): Promise<void> {
+  const querySchema = request.routeOptions.schema?.querystring as
+    | { properties?: Record<string, unknown> }
+    | undefined;
+  if (querySchema?.properties?.granularity) {
+    checkBucketCount(request.query as Parameters<typeof checkBucketCount>[0]);
+  }
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -148,6 +159,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
           data.addHook('preValidation', tagCaller);
           data.addHook('preValidation', rateLimit(app.log));
           data.addHook('onResponse', recordRequest);
+          data.addHook('preHandler', limitSeriesBuckets);
           data.addHook('onRoute', cacheResponses(app.log));
           await data.register(entry.plugin);
         });

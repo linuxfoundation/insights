@@ -227,9 +227,23 @@ describe('DateRangeQuery (AC2)', () => {
 
 describe('Granularity (AC3)', () => {
   it.each(granularities)('accepts %s', async (granularity) => {
-    const res = await get(`/v1/projects/kubernetes/echo?granularity=${granularity}`);
+    const res = await get(
+      `/v1/projects/kubernetes/echo?granularity=${granularity}&startDate=2025-01-01&endDate=2025-07-01`,
+    );
     expect(res.statusCode).toBe(200);
     expect(res.json().query.granularity).toBe(granularity);
+  });
+
+  it('rejects a period that spans more than 1000 buckets at its granularity', async () => {
+    const daily = await get('/v1/projects/kubernetes/echo?granularity=daily');
+    expect(daily.statusCode).toBe(400);
+    expect(daily.json()).toMatchObject({ code: 'invalid_request' });
+    expect(daily.json().message).toMatch(/more than the 1000 allowed/);
+
+    expect((await get('/v1/projects/kubernetes/echo?granularity=weekly')).statusCode).toBe(200);
+    expect(
+      (await get('/v1/projects/kubernetes/echo?granularity=daily&startDate=2025-01-01')).statusCode,
+    ).toBe(200);
   });
 
   it.each(['hourly', 'fortnightly'])('rejects %s', async (granularity) => {

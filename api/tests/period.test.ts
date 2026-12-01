@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  bucketCount,
   calculatePercentageChange,
+  checkBucketCount,
+  MAX_BUCKETS,
   resolvePeriods,
   InvalidDateRangeError,
   toIsoUtc,
@@ -337,5 +340,40 @@ describe('toNullablePeriodSummary', () => {
       periodFrom: '2025-06-20T00:00:00Z',
       periodTo: '2025-09-18T00:00:00Z',
     });
+  });
+});
+
+describe('bucketCount', () => {
+  it.each([
+    ['daily', '2025-01-01', '2025-01-02', 1],
+    ['daily', '2024-01-01', '2025-01-01', 366],
+    ['daily', '2025-01-01', '2025-01-01', 1],
+    // 2025-01-04 is a Saturday and 2025-01-05 a Sunday.
+    ['weekly', '2025-01-04', '2025-01-06', 2],
+    ['weekly', '2025-01-05', '2025-01-12', 1],
+    ['monthly', '2025-01-31', '2025-02-02', 2],
+    ['monthly', '2025-01-01', '2026-01-01', 12],
+    ['quarterly', '2025-03-31', '2025-04-02', 2],
+    ['yearly', '2010-01-01', '2026-12-02', 17],
+  ])('counts %s buckets from %s to %s as %i', (granularity, startDate, endDate, expected) => {
+    expect(bucketCount({ startDate, endDate }, granularity)).toBe(expected);
+  });
+});
+
+describe('checkBucketCount', () => {
+  it('allows exactly MAX_BUCKETS and rejects one more', () => {
+    expect(() =>
+      checkBucketCount({ startDate: '2023-01-01', endDate: '2025-09-27', granularity: 'daily' }),
+    ).not.toThrow();
+    expect(bucketCount({ startDate: '2023-01-01', endDate: '2025-09-27' }, 'daily')).toBe(
+      MAX_BUCKETS,
+    );
+    expect(() =>
+      checkBucketCount({ startDate: '2023-01-01', endDate: '2025-09-28', granularity: 'daily' }),
+    ).toThrow(InvalidDateRangeError);
+  });
+
+  it('leaves a query without a granularity alone', () => {
+    expect(() => checkBucketCount({ startDate: '2000-01-01' })).not.toThrow();
   });
 });

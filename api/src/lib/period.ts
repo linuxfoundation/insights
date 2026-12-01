@@ -111,6 +111,49 @@ export function resolvePeriods(
   };
 }
 
+// Series routes answer one entry per bucket, so the period and granularity together are capped.
+export const MAX_BUCKETS = 1000;
+
+// Buckets the current period touches; weekly buckets start on Sunday, like the pipes'.
+export function bucketCount({ startDate, endDate }: DateRange, granularity: string): number {
+  const first = parseDay(startDate);
+  const last = new Date(Math.max(first.getTime(), parseDay(endDate).getTime() - dayMs));
+  const years = last.getUTCFullYear() - first.getUTCFullYear();
+  const months = years * 12 + last.getUTCMonth() - first.getUTCMonth();
+  switch (granularity) {
+    case 'daily':
+      return (last.getTime() - first.getTime()) / dayMs + 1;
+    case 'weekly': {
+      const sunday = (date: Date) => date.getTime() / dayMs - date.getUTCDay();
+      return (sunday(last) - sunday(first)) / 7 + 1;
+    }
+    case 'monthly':
+      return months + 1;
+    case 'quarterly':
+      return (
+        years * 4 + Math.floor(last.getUTCMonth() / 3) - Math.floor(first.getUTCMonth() / 3) + 1
+      );
+    default:
+      return years + 1;
+  }
+}
+
+export function checkBucketCount(query: {
+  startDate?: string;
+  endDate?: string;
+  granularity?: unknown;
+}): void {
+  if (typeof query.granularity !== 'string') {
+    return;
+  }
+  const buckets = bucketCount(currentPeriod(query), query.granularity);
+  if (buckets > MAX_BUCKETS) {
+    throw new InvalidDateRangeError(
+      `The period spans ${buckets} ${query.granularity} buckets, more than the ${MAX_BUCKETS} allowed; shorten it or use a coarser granularity`,
+    );
+  }
+}
+
 // Only the current range is used; resolvePeriods fills in its defaults and validates both dates.
 export function currentPeriod(query: { startDate?: string; endDate?: string }): DateRange {
   return resolvePeriods(query.startDate, query.endDate).current;
