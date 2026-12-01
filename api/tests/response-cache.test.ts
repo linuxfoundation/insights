@@ -251,6 +251,20 @@ describe('response cache', () => {
     expect(lookups()).toEqual(['miss', 'hit']);
   });
 
+  it('checks a leaderboard collectionSlug ahead of the cached page', async () => {
+    const route = '/v1-alpha/leaderboards/stars?collectionSlug=cncf';
+    mockFetch.mockImplementation(tinybirdStub(() => []));
+    expect((await get(route, token)).statusCode).toBe(200);
+    expect((await get(route, token)).statusCode).toBe(200);
+
+    collectionExists.mockResolvedValue(false);
+    const hidden = await get(route, token);
+
+    expect(hidden.statusCode).toBe(404);
+    expect(collectionExists).toHaveBeenCalledTimes(3);
+    expect(lookups()).toEqual(['miss', 'hit']);
+  });
+
   it('caches reference data for a day', async () => {
     mockFetch.mockImplementation(tinybirdStub(() => []));
 
