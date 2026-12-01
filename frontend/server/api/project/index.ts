@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
 import type { ProjectInsightsTinybird, ProjectList, ProjectTinybird } from '~~/types/project';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -37,6 +38,7 @@ const MAX_HEALTH_BREAKDOWN_PAGE_SIZE = 100;
  *
  * Errors:
  * - 400: pageSize is over 100 when healthBreakdown is true.
+ * - 404: collectionSlug names a collection the caller can't see.
  * - 500: Internal Server Error.
  */
 export default defineEventHandler(async (event): Promise<Pagination<ProjectList> | Error> => {
@@ -62,6 +64,10 @@ export default defineEventHandler(async (event): Promise<Pagination<ProjectList>
       statusCode: 400,
       statusMessage: `pageSize must be at most ${MAX_HEALTH_BREAKDOWN_PAGE_SIZE} when healthBreakdown=true`,
     });
+  }
+
+  if (collectionSlug) {
+    await assertCollectionVisible(event, collectionSlug);
   }
 
   try {

@@ -4,6 +4,8 @@ import type { Pool, PoolClient } from 'pg';
 
 import { generateSlug } from '~~/server/utils/common';
 
+import { fetchCollectionSummaries } from './collectionSummary';
+
 export interface CommunityCollection {
   id: string;
   name: string;
@@ -15,7 +17,7 @@ export interface CommunityCollection {
   color: string | null;
   imageUrl: string | null;
   projects: string[];
-  repositoryUrls: string[];
+  repositoryUrls?: string[];
   repositoryCount: number;
   createdAt: string;
   updatedAt: string;
@@ -323,22 +325,11 @@ export class CommunityCollectionRepository {
     }
 
     const collectionIds = collections.map((r: { id: string }) => r.id);
-    const [projectsResult, reposResult, likeCountResult] = await Promise.all([
-      this.pool.query(
-        `SELECT cip."collectionId", cip."insightsProjectId", cip.starred,
-                ip.name, ip.slug, ip."logoUrl"
-         FROM "collectionsInsightsProjects" cip
-         JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" AND ip.enabled = true
-         WHERE cip."collectionId" = ANY($1) AND cip."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
-      this.pool.query(
-        `SELECT cr."collectionId", r.url
-         FROM "collectionsRepositories" cr
-         JOIN repositories r ON r.id = cr."repoId" AND r."deletedAt" IS NULL
-         WHERE cr."collectionId" = ANY($1) AND cr."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
+    const [summaries, likeCountResult] = await Promise.all([
+      fetchCollectionSummaries(this.pool, collectionIds, {
+        enabledProjectsOnly: true,
+        preferStarred: true,
+      }),
       this.pool.query(
         `SELECT "collectionId", COUNT(*)::int AS "likeCount"
          FROM "collectionLikes"
@@ -348,29 +339,6 @@ export class CommunityCollectionRepository {
       ),
     ]);
 
-    const projectsByCollection = new Map<
-      string,
-      { id: string; name: string; slug: string; logoUrl: string; starred: boolean }[]
-    >();
-    for (const row of projectsResult.rows) {
-      const list = projectsByCollection.get(row.collectionId) || [];
-      list.push({
-        id: row.insightsProjectId,
-        name: row.name,
-        slug: row.slug,
-        logoUrl: row.logoUrl,
-        starred: row.starred,
-      });
-      projectsByCollection.set(row.collectionId, list);
-    }
-
-    const reposByCollection = new Map<string, string[]>();
-    for (const row of reposResult.rows) {
-      const list = reposByCollection.get(row.collectionId) || [];
-      list.push(row.url);
-      reposByCollection.set(row.collectionId, list);
-    }
-
     const likeCountByCollection = new Map<string, number>();
     for (const row of likeCountResult.rows) {
       likeCountByCollection.set(row.collectionId, row.likeCount);
@@ -379,26 +347,13 @@ export class CommunityCollectionRepository {
     return {
       data: collections.map(
         (c: CommunityCollection & { ownerName?: string; ownerLogo?: string }) => {
-          const allProjects = projectsByCollection.get(c.id) || [];
-          const allRepos = reposByCollection.get(c.id) || [];
-          const starredProjects = allProjects.filter((p) => p.starred);
-          const featured =
-            starredProjects.length > 0
-              ? starredProjects
-              : [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
+          const summary = summaries.get(c.id)!;
 
           return {
             ...c,
             ownerName: undefined,
             ownerLogo: undefined,
-            projectCount: allProjects.length,
-            repositoryCount: allRepos.length,
-            repositoryUrls: allRepos,
-            featuredProjects: featured.slice(0, 5).map((p) => ({
-              name: p.name,
-              slug: p.slug,
-              logo: p.logoUrl,
-            })),
+            ...summary,
             owner: c.ownerName
               ? {
                   name: c.ownerName,
@@ -519,71 +474,28 @@ export class CommunityCollectionRepository {
     }
 
     const collectionIds = collectionsResult.rows.map((r: { id: string }) => r.id);
-    const [projectsResult, reposResult] = await Promise.all([
-      this.pool.query(
-        `SELECT cip."collectionId", cip."insightsProjectId", cip.starred,
-                ip.name, ip.slug, ip."logoUrl"
-         FROM "collectionsInsightsProjects" cip
-         JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" AND ip.enabled = true
-         WHERE cip."collectionId" = ANY($1) AND cip."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
-      this.pool.query(
-        `SELECT cr."collectionId", r.url
-         FROM "collectionsRepositories" cr
-         JOIN repositories r ON r.id = cr."repoId" AND r."deletedAt" IS NULL
-         WHERE cr."collectionId" = ANY($1) AND cr."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
-    ]);
-
-    const projectsByCollection = new Map<
-      string,
-      { id: string; name: string; slug: string; logoUrl: string; starred: boolean }[]
-    >();
-    for (const row of projectsResult.rows) {
-      const list = projectsByCollection.get(row.collectionId) || [];
-      list.push({
-        id: row.insightsProjectId,
-        name: row.name,
-        slug: row.slug,
-        logoUrl: row.logoUrl,
-        starred: row.starred,
-      });
-      projectsByCollection.set(row.collectionId, list);
-    }
-
-    const reposByCollection = new Map<string, string[]>();
-    for (const row of reposResult.rows) {
-      const list = reposByCollection.get(row.collectionId) || [];
-      list.push(row.url);
-      reposByCollection.set(row.collectionId, list);
-    }
+    const summaries = await fetchCollectionSummaries(this.pool, collectionIds, {
+      enabledProjectsOnly: true,
+      preferStarred: true,
+    });
 
     return {
       data: collectionsResult.rows.map((c: CommunityCollection) => {
-        const allProjects = projectsByCollection.get(c.id) || [];
-        const allRepos = reposByCollection.get(c.id) || [];
-        const starredProjects = allProjects.filter((p) => p.starred);
-        const featured =
-          starredProjects.length > 0
-            ? starredProjects
-            : [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
-
-        return {
-          ...c,
-          projectCount: allProjects.length,
-          repositoryCount: allRepos.length,
-          repositoryUrls: allRepos,
-          featuredProjects: featured.slice(0, 5).map((p) => ({
-            name: p.name,
-            slug: p.slug,
-            logo: p.logoUrl,
-          })),
-        };
+        return { ...c, ...summaries.get(c.id)! };
       }),
       total,
     };
+  }
+
+  async isVisibleBySlug(slug: string, ssoUserId?: string | null): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM collections c
+       WHERE c.slug = $1 AND c."deletedAt" IS NULL
+         AND (c."isPrivate" = false OR c."ssoUserId" = $2)
+       LIMIT 1`,
+      [slug, ssoUserId ?? null],
+    );
+    return result.rows.length > 0;
   }
 
   async findProjectIdsBySlug(

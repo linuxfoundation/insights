@@ -17,6 +17,7 @@ export function getInsightsDbPool(): Pool {
       user: config.insightsDbUsername,
       password: config.insightsDbPassword,
       ssl: !isLocal,
+      statementTimeoutMs: 30_000,
     });
   }
   return insightsDbPool;
@@ -32,6 +33,7 @@ export function getCMDbPool(): Pool {
       user: config.cmDbUsername,
       password: config.cmDbPassword,
       ssl: !isLocal,
+      statementTimeoutMs: 30_000,
     });
   }
   return cmDbPool;

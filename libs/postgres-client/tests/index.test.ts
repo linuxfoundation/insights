@@ -34,6 +34,16 @@ describe('createPostgresPool', () => {
     });
   });
 
+  it('sets statement_timeout only when statementTimeoutMs is given', () => {
+    createPostgresPool({ ...config, ssl: true, statementTimeoutMs: 30_000 });
+    expect(poolOptions.at(-1)).toMatchObject({ statement_timeout: 30_000 });
+
+    createPostgresPool({ ...config, ssl: true });
+    expect(
+      (poolOptions.at(-1) as { statement_timeout?: number }).statement_timeout,
+    ).toBeUndefined();
+  });
+
   it('turns TLS off when ssl is false', () => {
     createPostgresPool({ ...config, ssl: false });
 

@@ -103,9 +103,11 @@ export default {
           '/api/community/**': { cache: false },
           '/api/search': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/category': { cache: { maxAge: longCache, base: 'redis' } },
-          '/api/leaderboard': { cache: { maxAge: longCache, base: 'redis' } },
-          '/api/leaderboard/**': { cache: { maxAge: longCache, base: 'redis' } },
-          '/api/project': { cache: { maxAge: longCache, base: 'redis' } },
+          // No stale-while-revalidate, so a stale cached 200 cannot mask a collection filter's 404.
+          '/api/leaderboard': { cache: { maxAge: longCache, base: 'redis', swr: false } },
+          '/api/leaderboard/**': { cache: { maxAge: longCache, base: 'redis', swr: false } },
+          // No stale-while-revalidate, so a stale cached 200 cannot mask a collection filter's 404.
+          '/api/project': { cache: { maxAge: longCache, base: 'redis', swr: false } },
           '/api/project/collections': { cache: false },
           '/api/repository/collections': { cache: false },
           '/api/ossindex': { cache: { maxAge: longCache, base: 'redis' } },

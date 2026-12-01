@@ -12,6 +12,8 @@ export interface PostgresConfig {
   password: string;
   // Local databases run without TLS.
   ssl: boolean;
+  // Server-side cap on each statement, in milliseconds; unset means no cap.
+  statementTimeoutMs?: number;
 }
 
 export function createPostgresPool(config: PostgresConfig): Pool {
@@ -24,6 +26,7 @@ export function createPostgresPool(config: PostgresConfig): Pool {
     max: 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
+    statement_timeout: config.statementTimeoutMs,
     // pg sets no servername for an IP host, so pass host for Node to check the cert's IP SANs.
     ssl: config.ssl ? { ca: OCI_POSTGRES_ROOT_CA, host: config.host } : false,
   });

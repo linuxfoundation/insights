@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 
 import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
@@ -54,6 +55,7 @@ export default defineEventHandler(async (event): Promise<{ success: boolean } | 
 
     const repo = new CommunityCollectionRepository(cmDbPool);
     await repo.destroy(id, ssoUser.id);
+    await invalidateCollectionFilteredCaches();
 
     return { success: true };
   } catch (error: unknown) {

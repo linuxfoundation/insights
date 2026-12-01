@@ -8,6 +8,8 @@ import {
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { assertCollectionTextLengths } from '~~/server/utils/collection-input';
+import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import { checkGuardrails } from '~~/server/utils/guardrail';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
@@ -47,6 +49,10 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   }
 
   const body = await readBody<Partial<UpdateCommunityCollectionInput>>(event);
+
+  if (body) {
+    assertCollectionTextLengths(body);
+  }
 
   if (body?.projects !== undefined) {
     if (!Array.isArray(body.projects) || body.projects.some((p) => typeof p !== 'string' || !p)) {
@@ -124,13 +130,19 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
       username,
     });
 
-    return await repo.update(id, ssoUser.id, {
+    const updated = await repo.update(id, ssoUser.id, {
       name: body.name?.trim(),
       description: body.description?.trim(),
       isPrivate: body.isPrivate,
       projects: body.projects,
       repositoryUrls: body.repositoryUrls,
     });
+
+    if (body.isPrivate === true && !existing.isPrivate) {
+      await invalidateCollectionFilteredCaches();
+    }
+
+    return updated;
   } catch (error: unknown) {
     if (error && typeof error === 'object' && 'statusCode' in error) {
       throw error;

@@ -11,6 +11,7 @@ export default defineEventHandler(async (event) => {
     '/api/auth/callback',
     '/api/auth/logout',
     '/api/collection',
+    '/api/leaderboard',
     '/api/project',
     '/api/repository',
     '/api/events',

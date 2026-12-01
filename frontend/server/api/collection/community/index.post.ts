@@ -8,6 +8,7 @@ import {
   type CreateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { assertCollectionTextLengths } from '~~/server/utils/collection-input';
 import { getAuthUsername } from '~~/server/utils/common';
 import { checkGuardrails } from '~~/server/utils/guardrail';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
@@ -41,6 +42,8 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   if (!body?.name?.trim()) {
     throw createError({ statusCode: 400, statusMessage: 'Name is required' });
   }
+
+  assertCollectionTextLengths(body);
 
   if (body.projects !== undefined) {
     if (!Array.isArray(body.projects) || body.projects.some((p) => typeof p !== 'string' || !p)) {
