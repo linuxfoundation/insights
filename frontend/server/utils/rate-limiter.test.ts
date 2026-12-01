@@ -516,6 +516,28 @@ describe('checkRateLimit', () => {
       expect(new Set(keys).size).toBe(1);
     });
 
+    it('limits community list reads while community webhook posts stay exempt', async () => {
+      const { default: appConfig } = await import('../../setup/rate-limiter');
+      const config: RateLimiterConfig = { ...appConfig, subnetLimit: undefined };
+      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+
+      const list = createEvent({ path: '/api/community/list?projectSlug=k8s', method: 'GET' });
+      const listResult = await checkRateLimit(
+        list,
+        config,
+        createRedisMock({ count: 1, oldestScore: Date.now() }),
+      );
+      expect(listResult.limit).toBe(appConfig.defaultLimit.maxRequests);
+
+      const webhook = createEvent({ path: '/api/community/k8s', method: 'POST' });
+      const webhookResult = await checkRateLimit(
+        webhook,
+        config,
+        createRedisMock({ count: 1, oldestScore: Date.now() }),
+      );
+      expect(webhookResult.limit).toBe(Number.MAX_SAFE_INTEGER);
+    });
+
     it('should return matching rule with wildcard', async () => {
       const config: RateLimiterConfig = {
         ...baseConfig,
