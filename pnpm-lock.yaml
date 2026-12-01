@@ -842,7 +842,7 @@ importers:
         specifier: ^4.6.2
         version: 4.6.2
       sanitize-html:
-        specifier: ^2.17.7
+        specifier: ^2.18.1
         version: 2.18.1
       verify-github-webhook:
         specifier: ^1.0.1
@@ -1039,7 +1039,7 @@ importers:
         specifier: workspace:*
         version: link:../logging
       dd-trace:
-        specifier: ^5.63.0
+        specifier: ^5.131.1
         version: 5.132.0
     devDependencies:
       '@types/node':
