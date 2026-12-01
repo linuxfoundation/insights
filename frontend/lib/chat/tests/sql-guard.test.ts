@@ -56,6 +56,11 @@ describe('buildScopedCopilotSql', () => {
     expect(out).toContain(`FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter})`);
   });
 
+  it('reads a backslash-escaped line break as part of the string', () => {
+    const out = scoped("SELECT 'x\\\n' AS a FROM issues_analyzed WHERE 'q' = 'q'");
+    expect(out).toContain(`FROM (SELECT * FROM issues_analyzed ${segmentFilter})`);
+  });
+
   it('ignores SQL keywords inside string literals', () => {
     expect(() =>
       scoped(
@@ -138,6 +143,18 @@ describe('buildScopedCopilotSql', () => {
       'SELECT 1 FROM activityTypes) UNION (SELECT 1 FROM activityTypes',
     ],
     ['unbalanced parentheses', 'SELECT (1 FROM activityTypes'],
+    ['an unterminated string', "SELECT 'x FROM members_sorted"],
+    ['a table function after IN', "SELECT 1 FROM activityTypes WHERE 1 IN remote('host', db, tbl)"],
+    [
+      'a table function inside in()',
+      "SELECT 1 FROM activityTypes WHERE in(1, url('https://example.com', CSV))",
+    ],
+    [
+      'a table function in a scalar position',
+      "SELECT (SELECT count() FROM activityTypes) + length(s3('x'))",
+    ],
+    ['a backtick identifier', 'SELECT * FROM `members_sorted`'],
+    ['a hash comment', 'SELECT 1 FROM activityTypes # x'],
     ['a write statement', 'INSERT INTO activityTypes SELECT * FROM activityTypes'],
     ['a SETTINGS override', 'SELECT * FROM activityTypes SETTINGS max_execution_time = 999'],
     ['a FORMAT clause', 'SELECT * FROM activityTypes FORMAT CSV'],

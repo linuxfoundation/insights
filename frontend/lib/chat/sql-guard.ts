@@ -18,7 +18,9 @@ export const COPILOT_SQL_MAX_EXECUTION_SECONDS = 30;
 
 const FORBIDDEN_KEYWORDS =
   /\b(INSERT|ALTER|CREATE|DROP|TRUNCATE|DELETE|UPDATE|RENAME|ATTACH|DETACH|OPTIMIZE|SYSTEM|GRANT|REVOKE|KILL|SETTINGS|INTO|OUTFILE|UNION|INTERSECT)\b|\b(FORMAT)\b(?!\s*\()/i;
-const FORBIDDEN_FUNCTIONS = /\b(dictGet\w*|dictHas|joinGet\w*|file)\s*\(/i;
+// Dictionary lookups and table functions read data outside the allowed tables wherever they appear.
+const FORBIDDEN_FUNCTIONS =
+  /\b(dictGet\w*|dictHas|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop)\s*\(/i;
 // Operator and function forms of IN, which can take a table name as an argument.
 const IN_CALL = /\b(?:global)?(?:not)?(?:null)?in\s*\(/gi;
 // FROM inside these functions is part of the call syntax, not a table reference.
@@ -33,7 +35,7 @@ const reject = (reason: string): never => {
   throw new CopilotSqlRejectedError(`Query rejected: ${reason}`);
 };
 
-const STRING_LITERAL = /'(?:[^'\\]|\\.|'')*'/y;
+const STRING_LITERAL = /'(?:[^'\\]|\\[\s\S]|'')*'/y;
 
 // Drops -- and /* */ comments outside string literals.
 const stripComments = (sql: string): string => {
@@ -41,6 +43,7 @@ const stripComments = (sql: string): string => {
   for (let i = 0; i < sql.length;) {
     STRING_LITERAL.lastIndex = i;
     const literal = sql[i] === "'" ? STRING_LITERAL.exec(sql) : null;
+    if (sql[i] === "'" && !literal) reject('unterminated string literal');
     if (literal) {
       out += literal[0];
       i += literal[0].length;
@@ -64,6 +67,7 @@ const maskStrings = (sql: string): string => {
   for (let i = 0; i < sql.length;) {
     STRING_LITERAL.lastIndex = i;
     const literal = sql[i] === "'" ? STRING_LITERAL.exec(sql) : null;
+    if (sql[i] === "'" && !literal) reject('unterminated string literal');
     if (literal) {
       out += `'${' '.repeat(literal[0].length - 2)}'`;
       i += literal[0].length;
@@ -210,12 +214,18 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
   for (const m of masked.matchAll(/\bIN\s+([A-Za-z_]\w*)\b(?!\s*\()/gi)) {
     if (!isCteReference(m[1]!, m.index!)) reject(`IN ${m[1]} is not allowed`);
   }
+  if (/\bIN\s+[A-Za-z_]\w*\s*\(/i.test(masked)) {
+    reject('IN with a function call is not allowed, list values or use a subquery');
+  }
   for (const m of masked.matchAll(IN_CALL)) {
     const open = m.index! + m[0].length - 1;
     const args = masked.slice(open + 1, closingParenIndex(masked, open));
     if (/^\s*(SELECT|WITH)\b/i.test(args)) continue;
     for (const arg of splitTopLevel(args)) {
       const name = arg.trim();
+      if (/^[A-Za-z_]\w*\s*\(/.test(name)) {
+        reject('IN with a function call is not allowed, list values or use a subquery');
+      }
       if (/^[A-Za-z_][\w.]*$/.test(name) && !isCteReference(name, m.index!)) {
         reject(`IN with ${name} is not allowed, list values or use a subquery`);
       }
