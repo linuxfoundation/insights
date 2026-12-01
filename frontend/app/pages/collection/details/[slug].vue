@@ -128,10 +128,10 @@ watch(
 );
 
 const collectionType = computed(() => {
-  if (user.value && user.value.sub === data.value?.ssoUserId) {
+  if (user.value && data.value?.isOwner) {
     return CollectionTypeEnum.MY_COLLECTIONS;
   }
-  return data.value?.ssoUserId ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
+  return data.value?.isCommunity ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
 });
 
 // Only LF Foundation (curated) collections show the in-depth aggregate tabs; Community and
