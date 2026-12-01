@@ -40,6 +40,8 @@ export interface UpdateCommunityCollectionInput {
   repositoryUrls?: string[];
 }
 
+export const MAX_COLLECTIONS_PER_USER = 100;
+
 export class CommunityCollectionRepository {
   constructor(private pool: Pool) {}
 
@@ -49,6 +51,17 @@ export class CommunityCollectionRepository {
 
     try {
       await client.query('BEGIN');
+
+      const countResult = await client.query(
+        `SELECT COUNT(*)::int AS total FROM collections WHERE "ssoUserId" = $1 AND "deletedAt" IS NULL`,
+        [input.ssoUserId],
+      );
+      if (countResult.rows[0].total >= MAX_COLLECTIONS_PER_USER) {
+        throw createError({
+          statusCode: 400,
+          statusMessage: `You can have at most ${MAX_COLLECTIONS_PER_USER} collections`,
+        });
+      }
 
       const collectionResult = await client.query(
         `
@@ -136,17 +149,11 @@ export class CommunityCollectionRepository {
       }
 
       if (projects !== undefined) {
-        await this.disconnectProjects(client, id);
-        if (projects.length > 0) {
-          await this.connectProjects(client, id, projects);
-        }
+        await this.syncProjects(client, id, projects);
       }
 
       if (repositoryUrls !== undefined) {
-        await this.disconnectRepositories(client, id);
-        if (repositoryUrls.length > 0) {
-          await this.connectRepositories(client, id, repositoryUrls);
-        }
+        await this.syncRepositories(client, id, repositoryUrls);
       }
 
       await client.query('COMMIT');
@@ -613,8 +620,34 @@ export class CommunityCollectionRepository {
     collectionId: string,
     repositoryUrls: string[],
   ): Promise<void> {
+    await this.insertRepositories(
+      client,
+      collectionId,
+      await this.resolveRepositoryIds(client, repositoryUrls),
+    );
+  }
+
+  private async insertRepositories(
+    client: PoolClient,
+    collectionId: string,
+    repoIds: string[],
+  ): Promise<void> {
+    if (repoIds.length === 0) return;
+
+    const values = repoIds.map((_, i) => `($1, $${i + 2})`).join(', ');
+
+    await client.query(
+      `INSERT INTO "collectionsRepositories" ("collectionId", "repoId") VALUES ${values}`,
+      [collectionId, ...repoIds],
+    );
+  }
+
+  private async resolveRepositoryIds(
+    client: PoolClient,
+    repositoryUrls: string[],
+  ): Promise<string[]> {
     const uniqueUrls = [...new Set(repositoryUrls)];
-    if (uniqueUrls.length === 0) return;
+    if (uniqueUrls.length === 0) return [];
 
     // Look up repository IDs by URL
     const repoResult = await client.query(
@@ -643,13 +676,55 @@ export class CommunityCollectionRepository {
     }
 
     // Deduplicate repoIds in case different URLs resolve to the same repo
-    const uniqueRepoIds = [...new Set(repoResult.rows.map((r: { id: string }) => r.id))];
+    return [...new Set(repoResult.rows.map((r: { id: string }) => r.id))];
+  }
 
-    const values = uniqueRepoIds.map((_, i) => `($1, $${i + 2})`).join(', ');
-
+  // Updates touch only the rows that changed, so repeating an update writes nothing.
+  private async syncProjects(
+    client: PoolClient,
+    collectionId: string,
+    insightsProjectIds: string[],
+  ): Promise<void> {
+    const wanted = [...new Set(insightsProjectIds)];
     await client.query(
-      `INSERT INTO "collectionsRepositories" ("collectionId", "repoId") VALUES ${values}`,
-      [collectionId, ...uniqueRepoIds],
+      `UPDATE "collectionsInsightsProjects" SET "deletedAt" = NOW(), "updatedAt" = NOW()
+       WHERE "collectionId" = $1 AND "deletedAt" IS NULL AND NOT ("insightsProjectId" = ANY($2))`,
+      [collectionId, wanted],
+    );
+    const active = await client.query(
+      `SELECT "insightsProjectId" FROM "collectionsInsightsProjects" WHERE "collectionId" = $1 AND "deletedAt" IS NULL`,
+      [collectionId],
+    );
+    const kept = new Set(
+      active.rows.map((r: { insightsProjectId: string }) => r.insightsProjectId),
+    );
+    await this.connectProjects(
+      client,
+      collectionId,
+      wanted.filter((id) => !kept.has(id)),
+    );
+  }
+
+  private async syncRepositories(
+    client: PoolClient,
+    collectionId: string,
+    repositoryUrls: string[],
+  ): Promise<void> {
+    const wanted = await this.resolveRepositoryIds(client, repositoryUrls);
+    await client.query(
+      `UPDATE "collectionsRepositories" SET "deletedAt" = NOW(), "updatedAt" = NOW()
+       WHERE "collectionId" = $1 AND "deletedAt" IS NULL AND NOT ("repoId" = ANY($2))`,
+      [collectionId, wanted],
+    );
+    const active = await client.query(
+      `SELECT "repoId" FROM "collectionsRepositories" WHERE "collectionId" = $1 AND "deletedAt" IS NULL`,
+      [collectionId],
+    );
+    const kept = new Set(active.rows.map((r: { repoId: string }) => r.repoId));
+    await this.insertRepositories(
+      client,
+      collectionId,
+      wanted.filter((id) => !kept.has(id)),
     );
   }
 
