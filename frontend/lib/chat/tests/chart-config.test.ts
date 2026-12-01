@@ -42,6 +42,15 @@ describe('parseChartConfig', () => {
     expect(config?.tooltip).toEqual({ trigger: 'axis' });
   });
 
+  it('accepts common ECharts axis values', () => {
+    const axis = {
+      min: 'dataMin',
+      boundaryGap: [0, '10%'],
+      axisLabel: { interval: 'auto', fontWeight: 400 },
+    };
+    expect(parseChartConfig({ series: [], xAxis: axis, yAxis: [axis, axis] })?.xAxis).toEqual(axis);
+  });
+
   it('rejects a config whose axis has the wrong value types', () => {
     expect(parseChartConfig({ series: [], xAxis: { type: 'html' } })).toBeNull();
     expect(parseChartConfig({ series: [], yAxis: 'x' })).toBeNull();
@@ -75,6 +84,8 @@ describe('generateChartConfig', () => {
     );
 
     expect(mockGenerateObject).toHaveBeenCalled();
+    expect(config?.color).toEqual(['#000']);
+    expect(config?.xAxis).toEqual({ type: 'category', name: html, axisLabel: {} });
     expect(JSON.stringify(config)).not.toMatch(/formatter|rich|link|triggerEvent/);
   });
 });

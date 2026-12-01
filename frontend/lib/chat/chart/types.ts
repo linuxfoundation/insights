@@ -34,7 +34,7 @@ const echartsSeriesSchema = z.object({
 
 const axisTextStyleSchema = {
   fontSize: z.number().optional(),
-  fontWeight: z.string().optional(),
+  fontWeight: z.union([z.string(), z.number()]).optional(),
   color: z.string().optional(),
   fontFamily: z.string().optional(),
 };
@@ -49,15 +49,16 @@ const axisSchema = z.object({
   position: z.enum(['left', 'right', 'top', 'bottom']).optional(),
   inverse: z.boolean().optional(),
   alignTicks: z.boolean().optional(),
-  boundaryGap: z.boolean().optional(),
-  min: z.number().optional(),
-  max: z.number().optional(),
+  boundaryGap: z.union([z.boolean(), z.array(z.union([z.string(), z.number()])).max(2)]).optional(),
+  min: z.union([z.number(), z.string()]).optional(),
+  max: z.union([z.number(), z.string()]).optional(),
+  scale: z.boolean().optional(),
   data: z.array(z.union([z.string(), z.number()])).optional(),
   axisLabel: z
     .object({
       show: z.boolean().optional(),
       rotate: z.number().optional(),
-      interval: z.number().optional(),
+      interval: z.union([z.number(), z.string()]).optional(),
       ...axisTextStyleSchema,
     })
     .optional(),
