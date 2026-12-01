@@ -14,9 +14,9 @@ SPDX-License-Identifier: MIT
     class="flex flex-col gap-2 text-xs"
   >
     <div class="text-neutral-400 font-semibold">First commit</div>
-    <lfx-tooltip :disabled="!project.firstCommitUrl">
+    <lfx-tooltip :disabled="!firstCommitUrl">
       <template
-        v-if="project.firstCommitUrl"
+        v-if="firstCommitUrl"
         #content
       >
         <div class="flex items-center gap-1 text-white">
@@ -35,8 +35,8 @@ SPDX-License-Identifier: MIT
         </div>
       </template>
       <a
-        v-if="project.firstCommitUrl"
-        :href="project.firstCommitUrl"
+        v-if="firstCommitUrl"
+        :href="firstCommitUrl"
         target="_blank"
         rel="noopener noreferrer"
         class="text-neutral-900 hover:underline"
@@ -91,13 +91,17 @@ SPDX-License-Identifier: MIT
 <script setup lang="ts">
 import { DateTime } from 'luxon';
 import { storeToRefs } from 'pinia';
+import { computed } from 'vue';
 
 import { formatNumberShort } from '~/components/shared/utils/formatter';
+import { toHttpUrl } from '~/components/shared/utils/url';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxTooltip from '~/components/uikit/tooltip/tooltip.vue';
 import { useProjectStore } from '~~/app/components/modules/project/store/project.store';
 
 const { project } = storeToRefs(useProjectStore());
+
+const firstCommitUrl = computed(() => toHttpUrl(project.value?.firstCommitUrl));
 
 const formatFirstCommit = (date: string) => {
   const dt = DateTime.fromSQL(date);

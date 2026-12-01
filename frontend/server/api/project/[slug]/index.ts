@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { toHttpUrl } from '~/components/shared/utils/url';
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { getRepoNameFromUrl, getRepoSlugFromName } from '~~/server/helpers/repository.helpers';
 import type {
@@ -84,12 +85,17 @@ export default defineEventHandler(async (event): Promise<Project | Error> => {
         licenses: licensesByUrl[repoUrl] || [],
       };
     });
-    const projectLinks = [
-      ...(project.website ? [{ name: 'Website', url: project.website }] : []),
-      ...(project.linkedin ? [{ name: 'Linkedin', url: project.linkedin }] : []),
-      ...(project.github ? [{ name: 'Github', url: project.github }] : []),
-      ...(project.twitter ? [{ name: 'X', url: project.twitter }] : []),
-    ];
+    const projectLinks = (
+      [
+        ['Website', project.website],
+        ['Linkedin', project.linkedin],
+        ['Github', project.github],
+        ['X', project.twitter],
+      ] as const
+    ).flatMap(([name, value]) => {
+      const url = toHttpUrl(value);
+      return url ? [{ name, url }] : [];
+    });
     return {
       ...project,
       isLF: !!project.isLF,
@@ -99,6 +105,11 @@ export default defineEventHandler(async (event): Promise<Project | Error> => {
       excludedRepositories: project.excludedRepositories || [],
       unavailableRepositories: project.unavailableRepositories || [],
       projectLinks,
+      website: undefined,
+      linkedin: undefined,
+      github: undefined,
+      twitter: undefined,
+      firstCommitUrl: toHttpUrl(project.firstCommitUrl) ?? undefined,
       repoData: undefined,
       tags: project?.keywords || [],
       maturityStatus: project?.maturity || undefined,

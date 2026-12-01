@@ -41,6 +41,7 @@ SPDX-License-Identifier: MIT
 import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 
+import { toHttpUrl } from '~/components/shared/utils/url';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import type {
   WebsiteLinkConfig,
@@ -54,7 +55,11 @@ const { project } = storeToRefs(useProjectStore());
 
 const links = computed(() => {
   const socialLinkEntries = Object.entries(socialLinkConfigs);
-  const processedLinks = (project.value?.projectLinks || []).map((link) => {
+  const safeLinks = (project.value?.projectLinks || []).flatMap((link) => {
+    const url = toHttpUrl(link.url);
+    return url ? [{ ...link, url }] : [];
+  });
+  const processedLinks = safeLinks.map((link) => {
     // Handle social media platforms
     const platform = socialLinkEntries.find(([key, config]) => {
       if (key === 'website') return link.name === (config as WebsiteLinkConfig).name;
