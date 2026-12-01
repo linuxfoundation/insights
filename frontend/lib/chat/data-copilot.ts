@@ -13,6 +13,7 @@ import { ChatRepository } from '../../server/repo/chat.repo';
 import { TextToSqlAgent, PipeAgent, RouterAgent, AuditorAgent } from './agents';
 import { RouterDecisionAction, StreamDataStatus, StreamDataType } from './enums';
 import { executePipeInstructions, executeTextToSqlInstructions } from './instructions';
+import { MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_QUESTION_LENGTH } from './limits';
 import type {
   AgentResponseCompleteParams,
   AuditorAgentInput,
@@ -756,14 +757,17 @@ export class DataCopilot {
 
     if (previousWasClarification) {
       // Merge the clarification: combine the ambiguous question with the clarification answer
-      const ambiguousQuestion = latestResponse.user_prompt;
+      const ambiguousQuestion = latestResponse.user_prompt.slice(0, MAX_CHAT_QUESTION_LENGTH);
       const mergedQuestion = `Original question: ${ambiguousQuestion}\n\nClarification provided: ${currentQuestion}`;
 
       // Build messages: [older history before clarification] + [merged question]
-      const messages = previousChatResponses.slice(0, -1).map((response) => ({
-        role: 'user' as const,
-        content: response.user_prompt,
-      }));
+      const messages = previousChatResponses
+        .slice(0, -1)
+        .slice(-MAX_CHAT_HISTORY_MESSAGES)
+        .map((response) => ({
+          role: 'user' as const,
+          content: response.user_prompt.slice(0, MAX_CHAT_QUESTION_LENGTH),
+        }));
 
       // Add the merged question as the current message
       messages.push({
@@ -775,9 +779,9 @@ export class DataCopilot {
     }
 
     // Normal case: build messages from all previous responses + current question
-    const messages = previousChatResponses.map((response) => ({
+    const messages = previousChatResponses.slice(-MAX_CHAT_HISTORY_MESSAGES).map((response) => ({
       role: 'user' as const,
-      content: response.user_prompt,
+      content: response.user_prompt.slice(0, MAX_CHAT_QUESTION_LENGTH),
     }));
 
     // Add the current question
