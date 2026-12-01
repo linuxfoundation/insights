@@ -11,6 +11,7 @@ export const MAX_STREAM_BODY_BYTES = 1024 * 1024;
 export const MAX_CHART_BODY_BYTES = 2 * 1024 * 1024;
 export const MAX_CHART_RESULT_ROWS = 5000;
 export const MAX_CHART_CONFIG_BYTES = 64 * 1024;
+export const MAX_CHART_ROW_BYTES = 8 * 1024;
 export { MAX_CHAT_QUESTION_LENGTH };
 const MAX_PARAMETERS_BYTES = 4096;
 
@@ -34,16 +35,19 @@ export const streamRequestSchema = z.object({
 export const chartRequestSchema = z.object({
   results: z
     .array(
-      z.record(
-        z.string(),
-        z.union([
+      z
+        .record(
           z.string(),
-          z.number(),
-          z.null(),
-          z.array(z.unknown()),
-          z.record(z.string(), z.unknown()),
-        ]),
-      ),
+          z.union([
+            z.string(),
+            z.number(),
+            z.boolean(),
+            z.null(),
+            z.array(z.unknown()),
+            z.record(z.string(), z.unknown()),
+          ]),
+        )
+        .refine((row) => jsonSize(row) <= MAX_CHART_ROW_BYTES, 'result row too large'),
     )
     .max(MAX_CHART_RESULT_ROWS),
   userQuery: z.string().max(MAX_CHAT_QUESTION_LENGTH).optional(),
@@ -54,9 +58,7 @@ export const chartRequestSchema = z.object({
   conversationId,
 });
 
-/**
- * Reads and validates a chat request body, rejecting oversized or malformed input before any model call.
- */
+// Reads and validates a chat request body before any model call.
 export async function readChatRequest<T extends z.ZodType>(
   event: H3Event,
   schema: T,

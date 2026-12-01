@@ -44,10 +44,11 @@ class CopilotApiService {
   ): Promise<Response> {
     // Prepare the request body with the correct format
     const requestBody = {
-      messages: messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
+      // The server rebuilds history from stored prompts, so only the new question is sent.
+      messages: messages
+        .filter((m) => m.role === 'user')
+        .slice(-1)
+        .map((m) => ({ role: m.role, content: m.content })),
       pipe,
       projectSlug: project?.slug,
       projectName: project?.name,

@@ -6,6 +6,7 @@ import {
   chartRequestSchema,
   MAX_CHART_CONFIG_BYTES,
   MAX_CHART_RESULT_ROWS,
+  MAX_CHART_ROW_BYTES,
   MAX_CHAT_QUESTION_LENGTH,
   streamRequestSchema,
 } from './chat-request';
@@ -35,7 +36,9 @@ describe('streamRequestSchema', () => {
 });
 
 describe('chartRequestSchema', () => {
-  const results = [{ month: '2026-11-01', contributors: 12, org: null, tags: ['a'] }];
+  const results = [
+    { month: '2026-11-01', contributors: 12, org: null, tags: ['a'], archived: false },
+  ];
 
   it('accepts a normal chart request', () => {
     expect(
@@ -47,6 +50,7 @@ describe('chartRequestSchema', () => {
   it.each([
     ['too many result rows', { results: Array(MAX_CHART_RESULT_ROWS + 1).fill(results[0]) }],
     ['a result that is not a row object', { results: ['x'] }],
+    ['an oversized result row', { results: [{ name: 'a'.repeat(MAX_CHART_ROW_BYTES) }] }],
     ['an overlong user query', { results, userQuery: 'a'.repeat(MAX_CHAT_QUESTION_LENGTH + 1) }],
     ['overlong instructions', { results, instructions: 'a'.repeat(MAX_CHAT_QUESTION_LENGTH + 1) }],
     ['a config that does not match the chart schema', { results, currentConfig: { series: 'x' } }],

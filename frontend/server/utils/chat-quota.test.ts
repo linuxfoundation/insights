@@ -8,12 +8,19 @@ import { CHAT_QUOTAS, consumeChatQuota } from './chat-quota';
 function fakeRedis() {
   const counts = new Map<string, number>();
   const client = {
-    incr: async (key: string) => {
-      const next = (counts.get(key) ?? 0) + 1;
-      counts.set(key, next);
-      return next;
+    multi: () => {
+      let key = '';
+      const tx = {
+        incr: (k: string) => ((key = k), tx),
+        expire: () => tx,
+        exec: async () => {
+          const next = (counts.get(key) ?? 0) + 1;
+          counts.set(key, next);
+          return [next, 1];
+        },
+      };
+      return tx;
     },
-    expire: async () => true,
   };
   return { client: client as unknown as RedisClientType, counts };
 }

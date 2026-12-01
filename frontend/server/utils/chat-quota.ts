@@ -25,10 +25,7 @@ const WINDOWS = [
   { name: 'day', seconds: 86400, limitKey: 'perDay' },
 ] as const;
 
-/**
- * Counts this request against the user's quota for the route and returns seconds to wait when over it.
- * Fixed windows keyed on the hashed user id, so source IP and query string don't matter.
- */
+// Counts a request against the hashed user's fixed-window quota; returns seconds to wait when over.
 export async function consumeChatQuota(
   redisClient: RedisClientType,
   route: keyof typeof CHAT_QUOTAS,
@@ -41,8 +38,11 @@ export async function consumeChatQuota(
   for (const window of WINDOWS) {
     const bucket = Math.floor(now / 1000 / window.seconds);
     const key = `chatquota:${route}:${window.name}:${bucket}:${hashedUser}`;
-    const count = await redisClient.incr(key);
-    if (count === 1) await redisClient.expire(key, window.seconds + 10);
+    const [count] = (await redisClient
+      .multi()
+      .incr(key)
+      .expire(key, window.seconds + 10)
+      .exec()) as unknown as [number, unknown];
     if (count > CHAT_QUOTAS[route][window.limitKey]) {
       return (bucket + 1) * window.seconds - Math.floor(now / 1000);
     }
@@ -50,9 +50,7 @@ export async function consumeChatQuota(
   return null;
 }
 
-/**
- * Rejects the request with 429 once the signed-in user is over the route's quota.
- */
+// Rejects the request with 429 once the signed-in user is over the route's quota.
 export async function enforceChatQuota(
   event: H3Event,
   route: keyof typeof CHAT_QUOTAS,
