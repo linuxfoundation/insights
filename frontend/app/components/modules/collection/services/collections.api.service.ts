@@ -392,7 +392,7 @@ class CollectionsApiService {
   mapCollectionTypes(collections: Collection[]): Collection[] {
     return collections.map((collection) => ({
       ...collection,
-      isLf: !!collection.ssoUserId,
+      isLf: !!collection.isCommunity,
     }));
   }
 

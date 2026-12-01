@@ -32,7 +32,9 @@ export interface Collection {
   type?: CollectionType;
   isLiked?: boolean;
   isPrivate?: boolean;
-  ssoUserId?: string | null;
+  // Set by the server: created by a user rather than curated, and owned by the signed-in user.
+  isCommunity?: boolean;
+  isOwner?: boolean;
   likeCount?: number;
 }
 

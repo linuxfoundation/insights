@@ -279,10 +279,10 @@ const collectionSlug = props.slug;
 // (currentCollection is already independently derived the same way).
 const { user } = storeToRefs(useAuthStore());
 const collectionType = computed(() => {
-  if (user.value && user.value.sub === currentCollection.value?.ssoUserId) {
+  if (user.value && currentCollection.value?.isOwner) {
     return CollectionTypeEnum.MY_COLLECTIONS;
   }
-  return currentCollection.value?.ssoUserId ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
+  return currentCollection.value?.isCommunity ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
 });
 // Only LF Foundation (curated) collections show the in-depth aggregate tabs; Community and
 // My Collections do not (per IN-1195's ticket text and confirmed with product).

@@ -23,6 +23,12 @@ export interface CommunityCollection {
   updatedAt: string;
 }
 
+// Public responses carry flags instead of the owner's Auth0 subject id.
+export type PublicCommunityCollection = Omit<CommunityCollection, 'ssoUserId'> & {
+  isCommunity: boolean;
+  isOwner?: boolean;
+};
+
 export interface CreateCommunityCollectionInput {
   name: string;
   description?: string;
@@ -229,7 +235,7 @@ export class CommunityCollectionRepository {
     orderByDirection?: string;
     ids?: string[];
     excludeIds?: string[];
-  }): Promise<{ data: CommunityCollection[]; total: number }> {
+  }): Promise<{ data: PublicCommunityCollection[]; total: number }> {
     const {
       page,
       pageSize,
@@ -347,17 +353,17 @@ export class CommunityCollectionRepository {
     return {
       data: collections.map(
         (c: CommunityCollection & { ownerName?: string; ownerLogo?: string }) => {
+          const { ssoUserId: owner, ownerName, ownerLogo, ...rest } = c;
           const summary = summaries.get(c.id)!;
 
           return {
-            ...c,
-            ownerName: undefined,
-            ownerLogo: undefined,
+            ...rest,
+            isCommunity: owner != null,
             ...summary,
-            owner: c.ownerName
+            owner: ownerName
               ? {
-                  name: c.ownerName,
-                  logo: c.ownerLogo || '',
+                  name: ownerName,
+                  logo: ownerLogo || '',
                 }
               : undefined,
             likeCount: likeCountByCollection.get(c.id) || 0,
@@ -372,7 +378,7 @@ export class CommunityCollectionRepository {
     slug: string,
     ssoUserId?: string | null,
   ): Promise<
-    | (CommunityCollection & {
+    | (PublicCommunityCollection & {
         projectCount: number;
         featuredProjects: { name: string; slug: string; logo: string }[];
       })
@@ -424,10 +430,12 @@ export class CommunityCollectionRepository {
         ? starredProjects
         : [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
 
+    const { ssoUserId: owner, ownerName, ownerLogo, ...rest } = collection;
+
     return {
-      ...collection,
-      ownerName: undefined,
-      ownerLogo: undefined,
+      ...rest,
+      isCommunity: owner != null,
+      isOwner: ssoUserId != null && owner === ssoUserId,
       projectCount: allProjects.length,
       repositoryCount: allRepos.length,
       repositoryUrls: allRepos,
@@ -438,10 +446,10 @@ export class CommunityCollectionRepository {
           slug: r.slug,
           logo: r.logoUrl,
         })),
-      owner: collection.ownerName
+      owner: ownerName
         ? {
-            name: collection.ownerName,
-            logo: collection.ownerLogo || '',
+            name: ownerName,
+            logo: ownerLogo || '',
           }
         : undefined,
       likeCount: likeCountResult.rows[0]?.likeCount || 0,
