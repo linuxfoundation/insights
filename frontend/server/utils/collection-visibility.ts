@@ -1,0 +1,25 @@
+// Copyright (c) 2025 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+import type { H3Event } from 'h3';
+import type { Pool } from 'pg';
+
+import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
+import { getOptionalUser } from '~~/server/utils/jwt';
+
+// Throws 404 unless the collection is public or owned by the signed-in user.
+export async function assertCollectionVisible(event: H3Event, slug: string): Promise<void> {
+  const cmDbPool = event.context.cmDbPool as Pool | undefined;
+  if (!cmDbPool) {
+    throw createError({ statusCode: 503, statusMessage: 'Database not available' });
+  }
+
+  const user = await getOptionalUser(event);
+  const visible = await new CommunityCollectionRepository(cmDbPool).isVisibleBySlug(
+    slug,
+    user?.sub ?? null,
+  );
+
+  if (!visible) {
+    throw createError({ statusCode: 404, statusMessage: 'Collection not found' });
+  }
+}

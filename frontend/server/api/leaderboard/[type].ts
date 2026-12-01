@@ -1,8 +1,9 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
 import { paginationTotal, paginationHasMore } from '~~/server/utils/pagination';
-import { Leaderboard } from '~~/types/leaderboard/leaderboard';
+import { Leaderboard, LeaderboardTinybird } from '~~/types/leaderboard/leaderboard';
 import { Pagination } from '~~/types/shared/pagination';
 
 export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>> => {
@@ -21,8 +22,12 @@ export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>
     });
   }
 
+  if (collectionSlug) {
+    await assertCollectionVisible(event, collectionSlug);
+  }
+
   try {
-    const response = await fetchFromTinybird<Leaderboard[]>('/v0/pipes/leaderboards.json', {
+    const response = await fetchFromTinybird<LeaderboardTinybird[]>('/v0/pipes/leaderboards.json', {
       leaderboardType: type,
       page,
       pageSize,
@@ -31,7 +36,10 @@ export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>
     });
 
     return {
-      data: response.data,
+      data: response.data.map(({ collectionsSlugs: _collectionsSlugs, ...l }) => ({
+        ...l,
+        isLF: !!l.isLF,
+      })),
       page: page,
       pageSize: pageSize,
       total: paginationTotal(response, page, pageSize),
