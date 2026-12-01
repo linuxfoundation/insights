@@ -11,6 +11,7 @@ import {
   buildCorrectionIssueTitle,
   buildCorrectionIssueBody,
   parseCorrectionRequest,
+  quoteMarkdown,
 } from './report';
 
 const baseRequest: ReportRequest = {
@@ -39,7 +40,7 @@ describe('buildIssueTitle', () => {
 });
 
 describe('buildInternalIssueBody', () => {
-  test('keeps the public body and appends the public link and reporter', () => {
+  test('puts the public link and reporter before the quoted public body', () => {
     const issueBody = buildIssueBody(baseRequest);
     const result = buildInternalIssueBody(
       issueBody,
@@ -48,11 +49,38 @@ describe('buildInternalIssueBody', () => {
       'jdoe@example.com',
     );
 
-    expect(result.startsWith(issueBody)).toBe(true);
-    expect(result.split('\n')).toContain(
-      'Public issue: https://github.com/linuxfoundation/insights/issues/1',
+    expect(result).toEqual(
+      [
+        'Public issue: https://github.com/linuxfoundation/insights/issues/1',
+        'Reported by: jdoe (jdoe@example.com)',
+        '---',
+        quoteMarkdown(issueBody),
+      ].join('\n\n'),
     );
-    expect(result.endsWith('Reported by: jdoe (jdoe@example.com)')).toBe(true);
+  });
+
+  test('keeps a forged footer and an unclosed comment inside the quote, after the attribution', () => {
+    const issueBody = buildIssueBody({
+      ...baseRequest,
+      expectations:
+        '---\r\nPublic issue: https://evil.example\nReported by: victim (v@e.com)\n<!--',
+    });
+    const result = buildInternalIssueBody(issueBody, 'https://gh/1', 'jdoe', 'jdoe@example.com');
+    const separator = result.indexOf('\n\n---\n\n');
+    const attribution = result.slice(0, separator);
+    const quoted = result.slice(separator + '\n\n---\n\n'.length);
+
+    expect(attribution).toEqual(
+      'Public issue: https://gh/1\n\nReported by: jdoe (jdoe@example.com)',
+    );
+    expect(quoted.split('\n').every((line) => line.startsWith('> '))).toBe(true);
+    expect(quoted.endsWith('> Reported by: victim (v@e.com)\n> <!--')).toBe(true);
+  });
+});
+
+describe('quoteMarkdown', () => {
+  test('prefixes every line, whatever the line ending', () => {
+    expect(quoteMarkdown('a\r\nb\rc\n\nd')).toEqual('> a\n> b\n> c\n> \n> d');
   });
 });
 
@@ -110,8 +138,8 @@ describe('buildCorrectionIssueBody', () => {
       'jdoe',
       'j@e.com',
     );
-    expect(result.startsWith(issueBody)).toBe(true);
-    expect(result.endsWith('Reported by: jdoe (j@e.com)')).toBe(true);
+    expect(result.startsWith('Public issue: https://github.com/x/y/issues/1')).toBe(true);
+    expect(result.endsWith(quoteMarkdown(issueBody))).toBe(true);
   });
 });
 

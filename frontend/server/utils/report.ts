@@ -27,16 +27,28 @@ export function buildIssueBody(body: ReportRequest): string {
   return description.join('\n');
 }
 
-// Keep the footer format in sync with .github/workflows/mirror-issue-internal.yml.
+// Quoting marks user text as reporter-written, so it can't pass for the attribution.
+export function quoteMarkdown(text: string): string {
+  return text
+    .split(/\r\n|\r|\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
+}
+
+// Attribution goes first: an unclosed HTML comment in the user text would swallow anything after it.
+// Keep the format in sync with .github/workflows/mirror-issue-internal.yml.
 export function buildInternalIssueBody(
   issueBody: string,
   githubUrl: string,
   lfid: string,
   email: string,
 ): string {
-  return [issueBody, '---', `Public issue: ${githubUrl}`, `Reported by: ${lfid} (${email})`].join(
-    '\n\n',
-  );
+  return [
+    `Public issue: ${githubUrl}`,
+    `Reported by: ${lfid} (${email})`,
+    '---',
+    quoteMarkdown(issueBody),
+  ].join('\n\n');
 }
 
 const SLUG_MAX = 200;
