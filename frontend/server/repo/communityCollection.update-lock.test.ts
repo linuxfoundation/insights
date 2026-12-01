@@ -30,7 +30,7 @@ describe('CommunityCollectionRepository.update', () => {
       calls.push('hook');
     });
 
-    await repo.update('c1', 'u', { name: 'Renamed' }, hook);
+    await repo.update('c1', 'u', { description: 'New' }, hook);
 
     expect(query.mock.calls[1][0]).toContain('FOR NO KEY UPDATE');
     expect(hook).toHaveBeenCalledWith(
