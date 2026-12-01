@@ -25,13 +25,25 @@ import type { PipeTarget } from '../lib/widget-scope.js';
 import { count, gauge, statusClass, timing } from '../metrics.js';
 import type { ActivityFilterQuery } from '../schemas/common.js';
 import { createInMemoryBucketCache } from './bucket-cache.js';
+import {
+  AbandonedQueryError,
+  CallerQueueFullError,
+  CallerQueueTimeoutError,
+  inCallerSlot,
+} from './caller-slots.js';
 
 const bucketsPath = '/v0/pipes/project_buckets.json';
 // Per pod. Tinybird is shared with the frontend, whose latency doubled when the API ran about 15
 // queries at once; queries past the cap wait in the client's queue.
 const MAX_CONCURRENT = 5;
 
-export type RequestLog = Pick<FastifyRequest, 'log'>;
+export type RequestLog = Pick<FastifyRequest, 'log'> &
+  Partial<Pick<FastifyRequest, 'username' | 'raw'>>;
+
+// Requests with a failed query, whose remaining queries would only feed an answer nobody gets.
+const failedRequests = new WeakSet<RequestLog>();
+const abandoned = (request: RequestLog) => () =>
+  failedRequests.has(request) || request.raw?.socket?.destroyed === true;
 
 let client: TinybirdClient | undefined;
 let clientLog: FastifyBaseLogger | undefined;
@@ -142,6 +154,9 @@ function durationStatusClass(err: unknown): string {
 }
 
 function tinybirdErrorType(err: unknown): string {
+  if (err instanceof CallerQueueFullError) return 'caller_queue_full';
+  if (err instanceof CallerQueueTimeoutError) return 'caller_queue_timeout';
+  if (err instanceof AbandonedQueryError) return 'abandoned';
   if (err instanceof TinybirdQueueFullError) return 'queue_full';
   if (err instanceof TinybirdQueueTimeoutError) return 'queue_timeout';
   if (err instanceof TinybirdInvalidResponseError) return 'invalid_response';
@@ -160,12 +175,19 @@ async function fromTinybird<T>(
   call: () => Promise<T>,
 ): Promise<T> {
   try {
-    return await call();
+    return await inCallerSlot(request.username, abandoned(request), call);
   } catch (err: unknown) {
+    failedRequests.add(request);
     if (!alreadyCounted(err)) {
       countError(path, err);
     }
-    if (err instanceof TinybirdQueueFullError || err instanceof TinybirdQueueTimeoutError) {
+    if (
+      err instanceof TinybirdQueueFullError ||
+      err instanceof TinybirdQueueTimeoutError ||
+      err instanceof CallerQueueFullError ||
+      err instanceof CallerQueueTimeoutError ||
+      err instanceof AbandonedQueryError
+    ) {
       request.log.warn({ err }, `Tinybird ${path} request rejected by local queue`);
     } else {
       request.log.error({ err }, `Tinybird ${path} request failed`);
