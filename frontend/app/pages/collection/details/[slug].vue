@@ -237,8 +237,9 @@ watch(
   },
 );
 
+// Only the owner can edit, and the owner-only PUT response carries no ownership flags.
 const handleCollectionUpdated = (collection: Collection) => {
-  queryClient.setQueryData(queryKey.value, collection);
+  queryClient.setQueryData(queryKey.value, { ...collection, isCommunity: true, isOwner: true });
 };
 
 const title = computed(() => `${data.value?.name || 'Collection'} – Open Source Project Collection | LFX Insights`);
