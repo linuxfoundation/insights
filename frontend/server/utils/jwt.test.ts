@@ -148,7 +148,8 @@ describe('local mode', () => {
       expect(isLocal).toBe(false);
       expect(hasLfxInsightsPermission(undefined)).toBe(false);
       expect(hasLfxInsightsPermission(['other'])).toBe(false);
-      expect(hasLfxInsightsPermission('lfx-insights')).toBe(false);
+      expect(hasLfxInsightsPermission('lfx-insights-other')).toBe(false);
+      expect(hasLfxInsightsPermission('lfx-insights')).toBe(true);
       expect(hasLfxInsightsPermission(['lfx-insights'])).toBe(true);
       expect(isLfInsightsTeamMember('someone@gmail.com')).toBe(false);
       expect(isLfInsightsTeamMember('team@linuxfoundation.org')).toBe(true);

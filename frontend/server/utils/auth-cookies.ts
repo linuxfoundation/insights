@@ -1,8 +1,10 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 
-// Builds inline NODE_ENV=production, so only the `nuxt dev` server may drop Secure.
-const secure = process.env.NODE_ENV !== 'development';
+import { isLocal } from './common';
+
+// Only the `nuxt dev` server may drop Secure.
+const secure = !isLocal;
 
 // Host-only options for the login flow cookies (auth_pkce, auth_redirect_to).
 export const flowCookieOptions = {

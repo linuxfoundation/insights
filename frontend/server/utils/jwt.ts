@@ -106,7 +106,8 @@ export const hasLfxInsightsPermission = (claims?: unknown): boolean => {
     return true;
   }
 
-  return Array.isArray(claims) && claims.includes(useRuntimeConfig().lfxAuth0TokenClaimGroupName);
+  const groups = Array.isArray(claims) ? claims : [claims];
+  return groups.includes(useRuntimeConfig().lfxAuth0TokenClaimGroupName);
 };
 
 export const isLfInsightsTeamMember = (email: string): boolean => {

@@ -25,12 +25,10 @@ export default defineEventHandler(async (event) => {
 
   // Re-derive from claims so a flag minted under a laxer environment isn't trusted.
   const inInsightsGroup = hasLfxInsightsPermission(decodedToken.claims);
-  event.context.user = { ...decodedToken, hasLfxInsightsPermission: inInsightsGroup };
+  const user = { ...decodedToken, hasLfxInsightsPermission: inInsightsGroup };
+  event.context.user = user;
 
-  if (
-    url.startsWith('/api/community/list') &&
-    !canViewCommunityVoice({ ...decodedToken, hasLfxInsightsPermission: inInsightsGroup })
-  ) {
+  if (url.startsWith('/api/community/list') && !canViewCommunityVoice(user)) {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
   }
 
