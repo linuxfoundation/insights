@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^[+-]?\d+(\.\d+)?(e[+-]?\d+)?$/i;
 
 // Prefix a quote so spreadsheets read formula-like text as a literal (CWE-1236).
-const neutralise = (text: string): string => (FORMULA_PREFIX.test(text) ? `'${text}` : text);
+const neutralise = (text: string): string =>
+  FORMULA_PREFIX.test(text) && !PLAIN_NUMBER.test(text) ? `'${text}` : text;
 
 export const csvCell = (value: unknown): string => {
   if (value === undefined || value === null) return '""';

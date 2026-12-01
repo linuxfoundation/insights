@@ -5,14 +5,22 @@ import { describe, it, expect } from 'vitest';
 import { csvCell, toCsv } from '../csv';
 
 describe('csvCell', () => {
-  it.each(['=1+1', '+1', '-1', '@SUM(A1)', '\tx', '\rx'])('neutralises %j', (value) => {
-    expect(csvCell(value)).toBe(`"'${value}"`);
-  });
+  it.each(['=1+1', '+1+cmd', '-1+1', "-2+3+cmd|' /C calc'!A0", '@SUM(A1)', '\tx', '\rx'])(
+    'neutralises %j',
+    (value) => {
+      expect(csvCell(value)).toBe(`"'${value}"`);
+    },
+  );
 
   it('keeps a formula payload inert and escapes its quotes', () => {
     expect(csvCell('=HYPERLINK("https://example","x")')).toBe(
       `"'=HYPERLINK(""https://example"",""x"")"`,
     );
+  });
+
+  it('leaves numeric strings as numbers', () => {
+    expect(csvCell('-5')).toBe('"-5"');
+    expect(csvCell('+1.5e3')).toBe('"+1.5e3"');
   });
 
   it('neutralises array values that stringify to a formula', () => {
