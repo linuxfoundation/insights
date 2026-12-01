@@ -54,6 +54,7 @@ import { computed, ref } from 'vue';
 import { formatNumber } from '~/components/shared/utils/formatter';
 import LfxChart from '~/components/uikit/chart/chart.vue';
 import { getBarChartConfigStacked } from '~/components/uikit/chart/configs/bar.chart';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import type { ChartData, ChartSeries } from '~/components/uikit/chart/types/ChartTypes';
 import LfxSkeleton from '~/components/uikit/skeleton/skeleton.vue';
 import LfxTabs from '~/components/uikit/tabs/tabs.vue';
@@ -238,7 +239,7 @@ const chartConfig = computed(() => {
               <span style="font-weight: 400; font-size: 12px; margin-right: 10px;">
                 <span style="background-color: ${p.color}; display: inline-block;
                   border-radius: 2px; height: 8px; width: 8px; margin-right: 4px;"></span>
-                ${p.seriesName}
+                ${escapeHtml(p.seriesName)}
               </span>
               <span style="font-weight: 500; font-size: 12px;">
                 ${showPercentage.value ? `${p.value}%` : formatNumber(p.value)}

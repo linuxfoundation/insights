@@ -224,6 +224,7 @@ import { computed, ref, watch } from 'vue';
 
 import { formatNumber } from '~/components/shared/utils/formatter';
 import LfxChart from '~/components/uikit/chart/chart.vue';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxPopover from '~/components/uikit/popover/popover.vue';
 import LfxSkeleton from '~/components/uikit/skeleton/skeleton.vue';
@@ -637,11 +638,11 @@ const chartConfig = computed<ECOption>(() => {
         const [xVal, yVal, name, zVal] = params.data;
         let html = `
           <div style="font-size: 12px; color: ${lfxColors.neutral[900]};">
-            <div style="font-weight: 600; margin-bottom: 4px;">${name}</div>
+            <div style="font-weight: 600; margin-bottom: 4px;">${escapeHtml(name)}</div>
             <div style="display: flex; align-items: center; gap: 4px; margin-bottom: 2px;">
               <span style="background-color: ${params.color}; display: inline-block;
                 border-radius: 100%; height: 8px; width: 8px;"></span>
-              ${params.seriesName}
+              ${escapeHtml(params.seriesName)}
             </div>
             <div>${getAxisLabel(xAxisMetric.value)}: ${formatAxisValue(xVal, xAxisMetric.value)}</div>
             <div>${getAxisLabel(yAxisMetric.value)}: ${formatAxisValue(yVal, yAxisMetric.value)}</div>`;

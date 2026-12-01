@@ -12,6 +12,7 @@ import type {
   MultipleTooltipFormatterParams,
   SingleTooltipFormatterParams,
 } from '../types/EChartTypes';
+import { escapeHtml } from './escape-html';
 
 declare type LabelFormatterParams = {
   value: number | string | Date;
@@ -59,7 +60,7 @@ const tooltipSingleValue =
     font-size: 12px;
      color: ${lfxColors.neutral[900]}
   ">
-    <span style="font-weight: 400; margin-right: 1rem;">${params.seriesName}</span>
+    <span style="font-weight: 400; margin-right: 1rem;">${escapeHtml(params.seriesName)}</span>
     <span style="font-weight: 500;">${formatNumber(Number(params.value), decimals)}</span>
   </div>
   `;
@@ -84,7 +85,7 @@ const tooltipSingleValueWithBullet =
         height: 8px;
         width: 8px;
         margin-right: 4px;"></span>
-      ${params.seriesName}
+      ${escapeHtml(params.seriesName)}
     </span>
     <span style="font-weight: 500; font-size: 12px;">
       ${
@@ -200,7 +201,7 @@ export const punchCardFormatter =
       flex-direction: row;
       align-items: center;
       justify-content: space-between;">
-    <span style="font-weight: 400;">${params.seriesName}</span>
+    <span style="font-weight: 400;">${escapeHtml(params.seriesName)}</span>
    <span style="font-weight: 500;"> ${data[2]}</span>
    </div>`;
     return `${dateStr} ${valueStr}`;

@@ -3,6 +3,7 @@
 import { merge } from 'lodash-es';
 
 import { formatNumber } from '~/components/shared/utils/formatter';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import { lfxColors } from '~/config/styles/colors';
 
 export interface DonutChartData {
@@ -28,7 +29,7 @@ const defaultDonutOption: ECOption = {
           <span style="font-weight: 400; font-size: 12px; margin-right: 10px;">
             <span style="background-color: ${color}; display: inline-block;
               border-radius: 100%; height: 8px; width: 8px; margin-right: 4px;"></span>
-            ${name}
+            ${escapeHtml(name)}
           </span>
           <span style="font-weight: 500; font-size: 12px;">
             ${formatNumber(value)} (${percent}%)

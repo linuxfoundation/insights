@@ -6,6 +6,7 @@ import { merge } from 'lodash-es';
 
 import { formatByGranularity } from '~/components/shared/types/granularity';
 import { formatNumber } from '~/components/shared/utils/formatter';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import { lfxColors } from '~/config/styles/colors';
 
 import { convertDateData } from '../helpers/chart-helpers';
@@ -452,7 +453,7 @@ export const getHorizontalBarChartConfig = (
         if (!paramArray || paramArray.length === 0) return '';
         const item = paramArray[0];
         if (!item) return '';
-        return `${item.name}: ${formatNumber(item.value)}`;
+        return `${escapeHtml(item.name)}: ${formatNumber(item.value)}`;
       },
     },
     series: [
