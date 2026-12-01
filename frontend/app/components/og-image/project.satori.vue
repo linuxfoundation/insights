@@ -29,8 +29,8 @@ SPDX-License-Identifier: MIT
         "
       >
         <img
-          v-if="projectLogo"
-          :src="projectLogo"
+          v-if="projectLogoSrc"
+          :src="projectLogoSrc"
           alt="Project logo"
           style="width: 100%; height: 100%; object-fit: contain"
         />
@@ -156,8 +156,8 @@ SPDX-License-Identifier: MIT
       "
     >
       <img
-        v-if="projectLogo"
-        :src="projectLogo"
+        v-if="projectLogoSrc"
+        :src="projectLogoSrc"
         alt="Project logo"
         :width="140"
         :height="140"
@@ -183,6 +183,7 @@ SPDX-License-Identifier: MIT
 import { computed } from 'vue';
 
 import badgeConfigs, { getBadgeTierFromPercentile } from '~/components/modules/badges/config/badge.config';
+import { toImageProxySrc } from '~/components/shared/utils/url';
 import type { Leaderboard } from '~~/types/leaderboard/leaderboard';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -202,6 +203,8 @@ const props = withDefaults(
     badge: '',
   },
 );
+
+const projectLogoSrc = computed(() => toImageProxySrc(props.projectLogo));
 
 const emptyLeaderboard: Pagination<Leaderboard> = { data: [], page: 0, pageSize: 20, total: 0 };
 

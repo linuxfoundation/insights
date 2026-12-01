@@ -212,6 +212,7 @@ SPDX-License-Identifier: MIT
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import { toImageProxySrc } from '~/components/shared/utils/url';
 import type { Collection } from '~~/types/collection';
 
 const props = withDefaults(
@@ -242,7 +243,7 @@ const stripEmojis = (text: string): string => {
 };
 
 const isCommunity = computed(() => !!collection.value?.isCommunity);
-const collectionLogo = computed(() => collection.value?.logoUrl || '');
+const collectionLogo = computed(() => toImageProxySrc(collection.value?.logoUrl));
 
 const safeName = computed(() => stripEmojis(collection.value?.name || ''));
 
@@ -257,7 +258,7 @@ const projectLogos = computed(() => {
   if (!collection.value?.featuredProjects) return [];
   return collection.value.featuredProjects
     .slice(0, 5)
-    .map((p) => p.logo)
+    .map((p) => toImageProxySrc(p.logo))
     .filter(Boolean);
 });
 

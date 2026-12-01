@@ -20,3 +20,9 @@ export const toHttpUrl = (value: unknown): string | null => {
     return null;
   }
 };
+
+// Routes a remote image through /api/image-proxy (public hosts only, size and time caps).
+export const toImageProxySrc = (value: unknown): string => {
+  const url = toHttpUrl(value);
+  return url ? `/api/image-proxy?url=${encodeURIComponent(url)}` : '';
+};
