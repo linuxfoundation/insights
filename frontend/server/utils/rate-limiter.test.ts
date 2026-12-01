@@ -119,7 +119,7 @@ describe('checkRateLimit', () => {
     };
     const event = createEvent({ path: '/api/community/k8s' });
     const redis = createRedisMock({ count: 0, oldestScore: null });
-    getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+    getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
     const result = await checkRateLimit(event, config, redis);
 
@@ -139,7 +139,7 @@ describe('checkRateLimit', () => {
       rules: [{ route: '/api/rule', methods: ['GET'], maxRequests: 3, windowSeconds: 30 }],
     };
     const event = createEvent({ path: '/api/rule', method: 'GET' });
-    getHeadersMock.mockReturnValue({ 'x-real-ip': '192.168.1.5' });
+    getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '192.168.1.5' });
     const now = Date.now();
     const windowSeconds = 30;
     const windowMs = windowSeconds * 1000;
@@ -169,7 +169,7 @@ describe('checkRateLimit', () => {
   it('falls back to default limits and blocks when over the limit', async () => {
     const config: RateLimiterConfig = { ...baseConfig, rules: [] };
     const event = createEvent({ path: '/api/other', method: 'POST' });
-    getHeadersMock.mockReturnValue({ 'x-real-ip': '203.0.113.10' });
+    getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '203.0.113.10' });
     const now = Date.now();
     const windowSeconds = config.defaultLimit.windowSeconds;
     const windowMs = windowSeconds * 1000;
@@ -191,223 +191,68 @@ describe('checkRateLimit', () => {
   });
 
   describe('IP extraction', () => {
-    it('should extract IP from x-forwarded-for header (single IP)', async () => {
+    async function expectKeyedOn(
+      ip: string,
+      headers: Record<string, string>,
+      remoteAddress?: string,
+    ) {
       const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-forwarded-for': '203.0.113.45' });
+      const event = createEvent({
+        path: '/api/test',
+        method: 'GET',
+        node: { req: { socket: { remoteAddress } } },
+      } as Partial<H3Event>);
+      getHeadersMock.mockReturnValue(headers);
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       await checkRateLimit(event, config, redis);
 
-      const hashedIp = createHash('sha256').update(`203.0.113.45:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
+      const hashedIp = createHash('sha256').update(`${ip}:${config.secret}`).digest('hex');
       expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
+        `ratelimit:GET:/api/test:${hashedIp}`,
         expect.any(Number),
         expect.any(Number),
+      );
+    }
+
+    it('uses cf-connecting-ip set by the edge', async () => {
+      await expectKeyedOn('192.0.2.1', { 'cf-connecting-ip': ' 192.0.2.1 ' }, '10.0.10.5');
+    });
+
+    it('ignores client-settable forwarding headers', async () => {
+      await expectKeyedOn(
+        '10.0.10.5',
+        {
+          'x-forwarded-for': '203.0.113.45, 198.51.100.23',
+          'x-real-ip': '198.51.100.23',
+          'x-client-ip': '198.51.100.24',
+        },
+        '10.0.10.5',
       );
     });
 
-    it('should extract first IP from x-forwarded-for header (multiple IPs)', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({
-        'x-forwarded-for': '203.0.113.45, 198.51.100.23, 192.0.2.1',
-      });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`203.0.113.45:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
+    it('prefers cf-connecting-ip over a spoofed x-forwarded-for', async () => {
+      await expectKeyedOn(
+        '192.0.2.1',
+        { 'x-forwarded-for': '203.0.113.45', 'cf-connecting-ip': '192.0.2.1' },
+        '10.0.10.5',
       );
     });
 
-    it('should handle x-forwarded-for with extra spaces', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-forwarded-for': '  203.0.113.45  ,  198.51.100.23  ' });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`203.0.113.45:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
+    it('ignores a cf-connecting-ip that is not an IP address', async () => {
+      await expectKeyedOn('10.0.10.5', { 'cf-connecting-ip': 'not-an-ip' }, '10.0.10.5');
     });
 
-    it('should fall back to x-real-ip when x-forwarded-for is not present', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '198.51.100.23' });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`198.51.100.23:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
-    });
-
-    it('should fall back to cf-connecting-ip when x-forwarded-for and x-real-ip are not present', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '192.0.2.1' });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`192.0.2.1:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
-    });
-
-    it('should fall back to x-client-ip when other proxy headers are not present', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-client-ip': '10.0.0.1' });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`10.0.0.1:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
+    it('accepts an IPv6 cf-connecting-ip', async () => {
+      await expectKeyedOn('2001:db8::1', { 'cf-connecting-ip': '2001:db8::1' }, '10.0.10.5');
     });
 
     it('should strip IPv6 prefix from remoteAddress', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({
-        path: '/api/test',
-        method: 'GET',
-        node: {
-          req: {
-            socket: { remoteAddress: '::ffff:192.168.1.1' },
-          },
-        },
-      } as Partial<H3Event>);
-      getHeadersMock.mockReturnValue({});
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`192.168.1.1:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
-    });
-
-    it('should use remoteAddress as-is if no IPv6 prefix', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({
-        path: '/api/test',
-        method: 'GET',
-        node: {
-          req: {
-            socket: { remoteAddress: '192.168.1.100' },
-          },
-        },
-      } as Partial<H3Event>);
-      getHeadersMock.mockReturnValue({});
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`192.168.1.100:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
+      await expectKeyedOn('192.168.1.1', {}, '::ffff:192.168.1.1');
     });
 
     it('should return unknown when no IP source is available', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({
-        path: '/api/test',
-        method: 'GET',
-        node: {
-          req: {
-            socket: { remoteAddress: undefined },
-          },
-        },
-      } as Partial<H3Event>);
-      getHeadersMock.mockReturnValue({});
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`unknown:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
-    });
-
-    it('should prioritize x-forwarded-for over x-real-ip', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({
-        'x-forwarded-for': '203.0.113.45',
-        'x-real-ip': '198.51.100.23',
-      });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`203.0.113.45:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
-    });
-
-    it('should prioritize x-real-ip over cf-connecting-ip', async () => {
-      const config = { ...baseConfig };
-      const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({
-        'x-real-ip': '198.51.100.23',
-        'cf-connecting-ip': '192.0.2.1',
-      });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-
-      await checkRateLimit(event, config, redis);
-
-      const hashedIp = createHash('sha256').update(`198.51.100.23:${config.secret}`).digest('hex');
-      const expectedKey = `ratelimit:GET:/api/test:${hashedIp}`;
-      expect(redis.zRemRangeByScore).toHaveBeenCalledWith(
-        expectedKey,
-        expect.any(Number),
-        expect.any(Number),
-      );
+      await expectKeyedOn('unknown', {}, undefined);
     });
   });
 
@@ -418,7 +263,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -432,7 +277,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/other', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -446,7 +291,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/community/*', maxRequests: 15, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/community/k8s', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -460,7 +305,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/*/users', maxRequests: 20, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/v1/users', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -474,7 +319,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/*/community/*/data', maxRequests: 25, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/v1/community/k8s/data', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -488,7 +333,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/community/*', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -502,7 +347,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test.json', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test.json', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -516,7 +361,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test.json+1', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test.json+1', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -530,7 +375,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test[0]', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test[0]', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -544,7 +389,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/*', maxRequests: 30, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/anything/here', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -560,7 +405,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/other', maxRequests: 10, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -574,7 +419,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test', maxRequests: 12, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -587,7 +432,7 @@ describe('checkRateLimit', () => {
         ...baseConfig,
         rules: [{ route: '/api/test', maxRequests: 12, windowSeconds: 60 }],
       };
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
       const keys: unknown[] = [];
       for (const path of ['/api/test', '/api/test?n=1', '/api/test/', '/api/test/?n=1']) {
@@ -600,7 +445,7 @@ describe('checkRateLimit', () => {
     });
 
     it('keeps separate buckets per query on a default-limit path', async () => {
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
       const keys: unknown[] = [];
       for (const path of ['/api/test?a=1', '/api/test?a=2']) {
@@ -614,7 +459,7 @@ describe('checkRateLimit', () => {
     it('gives the image proxy one bucket per client whatever the url query', async () => {
       const { default: appConfig } = await import('../../setup/rate-limiter');
       const config: RateLimiterConfig = { ...appConfig, subnetLimit: undefined };
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
       const keys: unknown[] = [];
       for (const url of ['https://a.example/x.png', 'https://a.example/x.png?v=2']) {
@@ -633,7 +478,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/community/*', maxRequests: 18, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/community/k8s', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -650,7 +495,7 @@ describe('checkRateLimit', () => {
         ],
       };
       const event = createEvent({ path: '/api/community/k8s', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -667,7 +512,7 @@ describe('checkRateLimit', () => {
         ],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -681,7 +526,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test', methods: ['GET'], maxRequests: 15, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'POST' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -695,7 +540,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test', maxRequests: 22, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'DELETE' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -709,7 +554,7 @@ describe('checkRateLimit', () => {
         rules: [{ route: '/api/test', methods: ['GET'], maxRequests: 28, windowSeconds: 60 }],
       };
       const event = createEvent({ path: '/api/test', method: 'get' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -725,7 +570,7 @@ describe('checkRateLimit', () => {
         exclusions: [],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -740,7 +585,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/health' }],
       };
       const event = createEvent({ path: '/api/health', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -755,7 +600,7 @@ describe('checkRateLimit', () => {
         ...baseConfig,
         exclusions: [{ route: '/api/health' }],
       };
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
       for (const path of ['/api/health?x=1', '/api/health/']) {
         const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
@@ -771,7 +616,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/public/*' }],
       };
       const event = createEvent({ path: '/api/public/docs', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -787,7 +632,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/health' }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -802,7 +647,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/test', methods: ['GET'] }],
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -818,7 +663,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/test', methods: ['GET'] }],
       };
       const event = createEvent({ path: '/api/test', method: 'POST' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -833,7 +678,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/health' }, { route: '/api/public/*' }],
       };
       const event = createEvent({ path: '/api/public/docs', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -849,7 +694,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/health' }], // No methods specified
       };
       const event = createEvent({ path: '/api/health', method: 'DELETE' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       const result = await checkRateLimit(event, config, redis);
@@ -867,7 +712,7 @@ describe('checkRateLimit', () => {
         subnetLimit: { maxRequests: 100, windowSeconds: 60 },
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
       // count=1 for both IP and subnet checks
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
@@ -882,7 +727,7 @@ describe('checkRateLimit', () => {
         subnetLimit: { maxRequests: 50, windowSeconds: 60 },
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
 
       const now = Date.now();
       // IP count=1 (under per-IP limit of 5), subnet count=100 (over subnet limit of 50)
@@ -908,7 +753,7 @@ describe('checkRateLimit', () => {
         subnetLimit: { maxRequests: 1000, windowSeconds: 60 },
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
       // count=10 exceeds per-IP limit of 5
       const redis = createRedisMock({ count: 10, oldestScore: Date.now() });
 
@@ -924,7 +769,7 @@ describe('checkRateLimit', () => {
         subnetLimit: { maxRequests: 100, windowSeconds: 60 },
       };
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       await checkRateLimit(event, config, redis);
@@ -941,7 +786,7 @@ describe('checkRateLimit', () => {
     it('skips subnet check when subnetLimit is not configured', async () => {
       const config: RateLimiterConfig = { ...baseConfig }; // no subnetLimit
       const event = createEvent({ path: '/api/test', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
       const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
 
       await checkRateLimit(event, config, redis);
@@ -977,7 +822,7 @@ describe('checkRateLimit', () => {
         exclusions: [{ route: '/api/health' }],
       };
       const event = createEvent({ path: '/api/health', method: 'GET' });
-      getHeadersMock.mockReturnValue({ 'x-real-ip': '202.46.62.5' });
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '202.46.62.5' });
       const redis = createRedisMock({ count: 0, oldestScore: null });
 
       const result = await checkRateLimit(event, config, redis);

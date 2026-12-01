@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createHash, randomUUID } from 'crypto';
+import { isIP } from 'net';
 
 import { RedisClientType } from '@redis/client';
 import { type H3Event, getHeaders } from 'h3';
@@ -14,47 +15,14 @@ import {
   RateLimitExclusion,
 } from '../types/rate-limiter';
 
-/**
- * Extracts the client IP address from the request, taking into account headers that may have been
- * set by proxies and load balancers, like X-Forwarded-For, X-Real-IP, etc.
- *
- * @param event - The H3 event object
- * @returns The client IP address or 'unknown' if not found
- */
+// Cloudflare overwrites CF-Connecting-IP; the ingress replaces X-Forwarded-For with its own peer.
 function getClientIp(event: H3Event): string {
-  // Check common proxy headers first
-  const headers = getHeaders(event);
-
-  // X-Forwarded-For can contain multiple IPs (client, proxy1, proxy2, ...)
-  // We want the first (leftmost) IP which is the original client
-  const xForwardedFor = headers['x-forwarded-for'];
-  if (xForwardedFor) {
-    const ips = xForwardedFor.split(',').map((ip) => ip.trim());
-    if (ips[0]) {
-      return ips[0];
-    }
-  }
-
-  // Check other common headers
-  const xRealIp = headers['x-real-ip'];
-  if (xRealIp) {
-    return xRealIp;
-  }
-
-  // Cloudflare
-  const cfConnectingIp = headers['cf-connecting-ip'];
-  if (cfConnectingIp) {
+  const cfConnectingIp = getHeaders(event)['cf-connecting-ip']?.trim();
+  if (cfConnectingIp && isIP(cfConnectingIp)) {
     return cfConnectingIp;
   }
 
-  const xClientIp = headers['x-client-ip'];
-  if (xClientIp) {
-    return xClientIp;
-  }
-
-  // Fallback to Node's request IP
-  const nodeReq = event.node.req;
-  const remoteAddress = nodeReq.socket?.remoteAddress;
+  const remoteAddress = event.node.req.socket?.remoteAddress;
   if (remoteAddress) {
     // Remove IPv6 prefix if present (::ffff:192.168.1.1 -> 192.168.1.1)
     return remoteAddress.replace(/^::ffff:/, '');
