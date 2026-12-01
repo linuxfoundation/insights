@@ -22,11 +22,11 @@ SPDX-License-Identifier: MIT
             </p>
             <p
               class="text-sm leading-6 text-black whitespace-pre-wrap xl:break-normal break-all md:block hidden"
-              v-html="truncateText(sanitize(mention.body), 300)"
+              v-html="renderMentionBody(mention.body, 300)"
             />
             <p
               class="text-sm leading-6 text-black whitespace-pre-wrap md:hidden block"
-              v-html="truncateText(sanitize(mention.body), 150)"
+              v-html="renderMentionBody(mention.body, 150)"
             />
           </div>
         </div>
@@ -46,22 +46,14 @@ SPDX-License-Identifier: MIT
 <script setup lang="ts">
 import { ref, watch } from 'vue';
 
-import { useSanitize } from '~~/composables/useSanitize';
 import type { CommunityMentions } from '~~/types/community/community';
 
+import { renderMentionBody } from '../utils/mention-body';
 import LfxCommunitySentimentIcon from './sentiment-icon.vue';
 
 const props = defineProps<{
   mention: CommunityMentions;
 }>();
-
-const { sanitize } = useSanitize();
-
-const truncateText = (text: string, maxLength: number) => {
-  if (!text) return '';
-  if (text.length <= maxLength) return text;
-  return text.substring(0, maxLength) + '...';
-};
 
 const imageIsValid = ref(false);
 
