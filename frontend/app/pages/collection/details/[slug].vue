@@ -100,6 +100,12 @@ const { data, isPending, suspense, isError, error } = useQuery<Collection>({
   retry: false,
 });
 
+// isOwner is computed for the session that fetched, so refetch when the user signs in or out in place.
+watch(
+  () => user.value?.sub,
+  () => queryClient.invalidateQueries({ queryKey }),
+);
+
 let lastCollectionId: string | undefined;
 
 // Mirrors project/[slug].vue's date-range initialization: without this, useProjectStore's
