@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 import type { Pool } from 'pg';
 
+import { fetchCollectionSummaries } from './collectionSummary';
+
 interface LikedCollectionRow {
   id: string;
   name: string;
@@ -26,7 +28,6 @@ export interface LikedCollection {
   updatedAt: string;
   projectCount: number;
   repositoryCount: number;
-  repositoryUrls: string[];
   featuredProjects: { name: string; slug: string; logo: string }[];
   likeCount: number;
   owner: {
@@ -107,22 +108,11 @@ export class CollectionLikeRepository {
     }
 
     const collectionIds = collectionsResult.rows.map((r: LikedCollectionRow) => r.id);
-    const [projectsResult, reposResult, likeCountResult] = await Promise.all([
-      this.pool.query(
-        `SELECT cip."collectionId", cip."insightsProjectId",
-                ip.name, ip.slug, ip."logoUrl"
-         FROM "collectionsInsightsProjects" cip
-         JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId"
-         WHERE cip."collectionId" = ANY($1) AND cip."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
-      this.pool.query(
-        `SELECT cr."collectionId", r.url
-         FROM "collectionsRepositories" cr
-         JOIN repositories r ON r.id = cr."repoId" AND r."deletedAt" IS NULL
-         WHERE cr."collectionId" = ANY($1) AND cr."deletedAt" IS NULL`,
-        [collectionIds],
-      ),
+    const [summaries, likeCountResult] = await Promise.all([
+      fetchCollectionSummaries(this.pool, collectionIds, {
+        enabledProjectsOnly: false,
+        preferStarred: false,
+      }),
       this.pool.query(
         `SELECT "collectionId", COUNT(*)::int AS "likeCount"
          FROM "collectionLikes"
@@ -132,28 +122,6 @@ export class CollectionLikeRepository {
       ),
     ]);
 
-    const projectsByCollection = new Map<
-      string,
-      { id: string; name: string; slug: string; logoUrl: string }[]
-    >();
-    for (const row of projectsResult.rows) {
-      const list = projectsByCollection.get(row.collectionId) || [];
-      list.push({
-        id: row.insightsProjectId,
-        name: row.name,
-        slug: row.slug,
-        logoUrl: row.logoUrl,
-      });
-      projectsByCollection.set(row.collectionId, list);
-    }
-
-    const reposByCollection = new Map<string, string[]>();
-    for (const row of reposResult.rows) {
-      const list = reposByCollection.get(row.collectionId) || [];
-      list.push(row.url);
-      reposByCollection.set(row.collectionId, list);
-    }
-
     const likeCountByCollection = new Map<string, number>();
     for (const row of likeCountResult.rows) {
       likeCountByCollection.set(row.collectionId, row.likeCount);
@@ -161,8 +129,6 @@ export class CollectionLikeRepository {
 
     return {
       data: collectionsResult.rows.map((r: LikedCollectionRow) => {
-        const allProjects = projectsByCollection.get(r.id) || [];
-        const allRepos = reposByCollection.get(r.id) || [];
         return {
           id: r.id,
           name: r.name,
@@ -172,17 +138,7 @@ export class CollectionLikeRepository {
           color: r.color,
           imageUrl: r.imageUrl,
           updatedAt: r.updatedAt,
-          projectCount: allProjects.length,
-          repositoryCount: allRepos.length,
-          repositoryUrls: allRepos,
-          featuredProjects: [...allProjects]
-            .sort((a, b) => a.name.localeCompare(b.name))
-            .slice(0, 5)
-            .map((p) => ({
-              name: p.name,
-              slug: p.slug,
-              logo: p.logoUrl,
-            })),
+          ...summaries.get(r.id)!,
           likeCount: likeCountByCollection.get(r.id) || 0,
           owner: r.ownerName
             ? {
@@ -194,5 +150,17 @@ export class CollectionLikeRepository {
       }),
       total,
     };
+  }
+
+  async findLikedIds(ssoUserId: string): Promise<string[]> {
+    const result = await this.pool.query(
+      `SELECT cl."collectionId" AS id
+       FROM "collectionLikes" cl
+       JOIN collections c ON c.id = cl."collectionId" AND c."deletedAt" IS NULL
+       WHERE cl."ssoUserId" = $1 AND cl."deletedAt" IS NULL
+       ORDER BY cl."createdAt" DESC`,
+      [ssoUserId],
+    );
+    return result.rows.map((r: { id: string }) => r.id);
   }
 }

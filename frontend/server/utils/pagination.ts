@@ -52,3 +52,27 @@ export function paginationHasMore(
   }
   return response.rows >= pageSizeNum;
 }
+
+function toNonNegativeInteger(value: unknown): number | undefined {
+  if (typeof value !== 'string' && typeof value !== 'number') {
+    return undefined;
+  }
+  if (typeof value === 'string' && value.trim() === '') {
+    return undefined;
+  }
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
+/**
+ * Reads page/pageSize from a request query as non-negative integers. Missing or invalid
+ * values (and a pageSize of 0) use the defaults; pageSize is capped at maxPageSize.
+ */
+export function parsePaginationQuery(
+  query: Record<string, unknown> | undefined,
+  options: { defaultPageSize: number; maxPageSize: number },
+): { page: number; pageSize: number } {
+  const page = toNonNegativeInteger(query?.page) ?? 0;
+  const requested = toNonNegativeInteger(query?.pageSize) || options.defaultPageSize;
+  return { page, pageSize: Math.min(requested, options.maxPageSize) };
+}

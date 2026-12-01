@@ -10,6 +10,8 @@ export interface PostgresConfig {
   password: string;
   // Local databases run without TLS.
   ssl: boolean;
+  // Server-side cap on each statement, in milliseconds; unset means no cap.
+  statementTimeoutMs?: number;
 }
 
 export function createPostgresPool(config: PostgresConfig): Pool {
@@ -22,6 +24,7 @@ export function createPostgresPool(config: PostgresConfig): Pool {
     max: 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
+    statement_timeout: config.statementTimeoutMs,
     // The managed databases present certificates the Node trust store does not hold.
     ssl: config.ssl ? { rejectUnauthorized: false } : false,
   });
