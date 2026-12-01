@@ -43,11 +43,62 @@ describe('caching configuration', () => {
     expect(rule?.headers?.['cache-control']).toBe(noCacheHeader);
   });
 
-  test('applies no-cache headers to /api/project/**/security/** endpoints', async () => {
+  test('resolves no-cache rules for concrete project security paths through the radix3 matcher', async () => {
     const cachingConfig = await loadCachingConfig('production');
-    const rule = cachingConfig.routeRules['/api/project/**/security/**'];
+    const matcher = toRouteMatcher(createRouter({ routes: cachingConfig.routeRules }));
+    const effectiveRule = (path: string) => Object.assign({}, ...matcher.matchAll(path));
 
-    expect(rule?.headers?.['cache-control']).toBe(noCacheHeader);
+    for (const route of [
+      'vulnerabilities',
+      'vulnerabilities-summary',
+      'vulnerabilities-by-severity',
+      'vulnerabilities-by-ecosystem',
+    ]) {
+      // Nitro decides the cache wrapper from the handler route with params replaced by `_`.
+      expect(effectiveRule(`/api/project/_/security/${route}`).cache, route).toBe(false);
+      const requestRule = effectiveRule(`/api/project/kubernetes/security/${route}`);
+      expect(requestRule.cache, route).toBe(false);
+      expect(requestRule.headers?.['cache-control'], route).toBe(noCacheHeader);
+    }
+    expect(effectiveRule('/api/project/_/insights').cache).not.toBe(false);
+  });
+
+  test('every route jwt-auth gates is excluded from the redis cache', async () => {
+    const { readdirSync, statSync } = await import('node:fs');
+    const path = await import('node:path');
+    const { isProtectedApiPath } = await import('../server/utils/protected-routes');
+    const cachingConfig = await loadCachingConfig('production');
+    const matcher = toRouteMatcher(createRouter({ routes: cachingConfig.routeRules }));
+    const effectiveRule = (route: string) => Object.assign({}, ...matcher.matchAll(route));
+
+    const apiDir = path.join(__dirname, '../server/api');
+    const walk = (dir: string): string[] =>
+      readdirSync(dir).flatMap((entry) => {
+        const full = path.join(dir, entry);
+        return statSync(full).isDirectory() ? walk(full) : [full];
+      });
+    const routes = walk(apiDir)
+      .filter((file) => file.endsWith('.ts') && !file.includes('.test.'))
+      .map(
+        (file) =>
+          '/api/' +
+          path
+            .relative(apiDir, file)
+            .replace(/(\.(get|post|put|patch|delete))?\.ts$/, '')
+            .replace(/(^|\/)index$/, '')
+            .replace(/\[\.\.\.\w+\]/g, '**')
+            .replace(/\[(\w+)\]/g, ':$1'),
+      )
+      .map((route) => route.replace(/\/$/, ''));
+
+    const gated = routes.filter((route) => isProtectedApiPath(route.replace(/:\w+/g, 'k8s')));
+    expect(gated.length).toBeGreaterThan(10);
+
+    for (const route of gated) {
+      expect(effectiveRule(route.replace(/:\w+|\*\*/g, '_')).cache, route).toBe(false);
+      const requestRule = effectiveRule(route.replace(/:\w+/g, 'k8s').replace(/\*\*/g, 'x'));
+      expect(requestRule.cache, route).toBe(false);
+    }
   });
 
   test('nitro route rules do not break sibling /api/project/[slug]/** API routes', async () => {

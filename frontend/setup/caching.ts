@@ -47,10 +47,7 @@ const externals = {
   },
 };
 
-// A single-segment `*` in these patterns collides with the `:slug` param node that the real
-// `/api/project/[slug]/**` API routes register in Nitro's radix3 router, corrupting route
-// resolution for every route under `/api/project/:slug/**`. `**` matches one-or-more segments
-// without introducing a conflicting node type.
+// Use `:slug` for a project segment: a `*` collides with the router's `:slug` node and a mid `**` never matches.
 const noCacheHeaders = {
   'cache-control': 'max-age=0, no-cache, no-store, must-revalidate, s-maxage=0',
 };
@@ -80,7 +77,12 @@ export default {
         : {}),
     },
     '/api/security/**': { cache: false, headers: noCacheHeaders, prerender: false },
-    '/api/project/**/security/**': { headers: noCacheHeaders, prerender: false },
+    // Nitro picks the cache wrapper by matching route rules against the handler's route with
+    // params replaced by `_`, so only a `:slug` pattern covers both that and a real request path.
+    // Every route jwt-auth gates must resolve to `cache: false` (enforced in caching.test.ts).
+    '/api/project/:slug/security/**': { cache: false, headers: noCacheHeaders, prerender: false },
+    '/api/community/list': { cache: false, headers: noCacheHeaders, prerender: false },
+    '/api/docs-readiness/update': { cache: false, headers: noCacheHeaders, prerender: false },
     ...(process.env.NUXT_APP_ENV === 'production'
       ? {
           '/api/health': { cache: false },
@@ -99,7 +101,6 @@ export default {
           '/report/health-score-coverage': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/collection': { cache: false },
           '/api/collection/**': { cache: false },
-          '/api/community/list': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/community/**': { cache: false },
           '/api/search': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/category': { cache: { maxAge: longCache, base: 'redis' } },
