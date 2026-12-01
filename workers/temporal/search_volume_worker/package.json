@@ -4,7 +4,8 @@
     "start": "INSIGHTS_TEMPORAL_TASKQUEUE=search-volume SERVICE=search-volume-worker tsx src/main.ts",
     "start:debug": "INSIGHTS_TEMPORAL_TASKQUEUE=search-volume SERVICE=search-volume-worker LOG_LEVEL=info tsx --inspect=0.0.0.0:9232 src/main.ts",
     "dev": "nodemon --watch src --watch ../../libs --ext ts --exec pnpm run start:debug",
-    "tsc-check": "tsc --noEmit"
+    "tsc-check": "tsc --noEmit",
+    "test": "node --import tsx --test src/**/*.test.ts"
   },
   "dependencies": {
     "@crowd/archetype-standard": "workspace:*",

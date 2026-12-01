@@ -30,7 +30,7 @@ interface KEResults {
 
 interface KeywordPreparationResult {
   keywordsToFetch: string[];
-  keywordToProjectMap: { [keyword: string]: string[] };
+  keywordToProjectMap: Map<string, string[]>;
 }
 
 async function countProjectsInTinybird(): Promise<number> {
@@ -90,9 +90,10 @@ async function filterProjects(
   return [...projects];
 }
 
+// Maps, not plain objects: a slug like `constructor` or `__proto__` must not hit Object.prototype.
 function prepareKeywords(projects: Project[]): KeywordPreparationResult {
   const keywordsToFetch: string[] = [];
-  const keywordToProjectMap: { [keyword: string]: string[] } = {};
+  const keywordToProjectMap = new Map<string, string[]>();
 
   for (const project of projects) {
     const projectId = project.id;
@@ -103,11 +104,13 @@ function prepareKeywords(projects: Project[]): KeywordPreparationResult {
       continue;
     }
 
-    if (!(projectSlug in keywordToProjectMap)) {
+    const projectIds = keywordToProjectMap.get(projectSlug);
+    if (projectIds) {
+      projectIds.push(projectId);
+    } else {
       keywordsToFetch.push(projectSlug);
-      keywordToProjectMap[projectSlug] = [];
+      keywordToProjectMap.set(projectSlug, [projectId]);
     }
-    keywordToProjectMap[projectSlug].push(projectId);
   }
 
   return { keywordsToFetch, keywordToProjectMap };
@@ -115,7 +118,7 @@ function prepareKeywords(projects: Project[]): KeywordPreparationResult {
 
 async function getSearchVolumeFromKE(
   keywords: string[],
-  keywordToProjectMap: { [keyword: string]: string[] },
+  keywordToProjectMap: Map<string, string[]>,
 ): Promise<KEResults> {
   const apiResponse = await getSearchVolume(keywords);
 
@@ -127,18 +130,19 @@ async function getSearchVolumeFromKE(
   }
 
   console.log('Processing API response...');
-  const apiDataMap: { [keyword: string]: any[] } = {};
+  const apiDataMap = new Map<string, any[]>();
 
   for (const item of apiResponse.data) {
     if (item.keyword && item.trend) {
-      apiDataMap[item.keyword] = item.trend;
+      apiDataMap.set(item.keyword, item.trend);
     }
   }
 
   const results: KEResults = {};
 
-  for (const [keyword, trendData] of Object.entries(apiDataMap)) {
-    if (keyword in keywordToProjectMap) {
+  for (const [keyword, trendData] of apiDataMap) {
+    const projectIds = keywordToProjectMap.get(keyword);
+    if (projectIds) {
       try {
         // We sort the trend data because the API does not guarantee order.
         trendData.sort((a, b) => {
@@ -155,7 +159,7 @@ async function getSearchVolumeFromKE(
         );
       }
 
-      for (const projectId of keywordToProjectMap[keyword]) {
+      for (const projectId of projectIds) {
         results[projectId] = {
           web_term: keyword,
           search_volume_trend: trendData,
@@ -206,6 +210,7 @@ export async function updateSearchVolume(db: DbStore, options: ISearchVolumePara
   const batchSize = options.batchSize ?? 1000;
   let page = 0;
   let totalProcessed = 0;
+  let failedBatches = 0;
 
   const totalProjects = await countProjectsInTinybird();
   console.log(`Total projects in Tinybird: ${totalProjects}`);
@@ -225,13 +230,19 @@ export async function updateSearchVolume(db: DbStore, options: ISearchVolumePara
       `Batch ${page + 1}: Selected ${selectedProjects.length} projects for search volume analysis.`,
     );
 
-    const { keywordsToFetch, keywordToProjectMap } = prepareKeywords(selectedProjects);
-    const results = await getSearchVolumeFromKE(keywordsToFetch, keywordToProjectMap);
-    console.log(`Batch ${page + 1}: Processed ${Object.keys(results).length} projects`);
+    // One bad page is logged and skipped so the rest of the monthly run still lands.
+    try {
+      const { keywordsToFetch, keywordToProjectMap } = prepareKeywords(selectedProjects);
+      const results = await getSearchVolumeFromKE(keywordsToFetch, keywordToProjectMap);
+      console.log(`Batch ${page + 1}: Processed ${Object.keys(results).length} projects`);
 
-    console.log('\n=== Saving results to database ===');
-    await saveResultsToDatabase(db, results);
-    totalProcessed += selectedProjects.length;
+      console.log('\n=== Saving results to database ===');
+      await saveResultsToDatabase(db, results);
+      totalProcessed += selectedProjects.length;
+    } catch (error) {
+      failedBatches++;
+      console.error(`Batch ${page + 1}: failed, skipping to the next page`, error);
+    }
 
     // If we processed less than a full batch, we must be at the end
     if (selectedProjects.length < batchSize) {
@@ -242,7 +253,11 @@ export async function updateSearchVolume(db: DbStore, options: ISearchVolumePara
   }
 
   console.log(`\n=== Process complete ===`);
-  console.log(`Total projects processed: ${totalProcessed}`);
+  console.log(`Total projects processed: ${totalProcessed}, failed batches: ${failedBatches}`);
+
+  if (failedBatches > 0 && totalProcessed === 0) {
+    throw new Error(`All ${failedBatches} search volume batches failed`);
+  }
 }
 //
 // export { updateSearchVolume };
