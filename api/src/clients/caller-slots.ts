@@ -5,8 +5,8 @@
 export const CALLER_SLOTS = 2;
 // How many more of a caller's queries may wait for one of its slots before the next is refused.
 export const CALLER_QUEUE_LIMIT = 50;
-// Matches the shared queue's wait, so a caller's own backlog fails no faster than the pod's.
-const CALLER_WAIT_MS = 10_000;
+// Long enough for a 10-query request to drain two at a time behind the shared queue's own wait.
+const CALLER_WAIT_MS = 30_000;
 
 export class CallerQueueFullError extends Error {
   constructor() {
@@ -30,14 +30,27 @@ export class AbandonedQueryError extends Error {
   }
 }
 
+interface Waiter {
+  wake: () => void;
+  drop: () => void;
+  abandoned: () => boolean;
+}
+
 interface Caller {
   active: number;
-  waiting: (() => void)[];
+  waiting: Waiter[];
 }
 
 const callers = new Map<string, Caller>();
 
-async function acquire(username: string): Promise<Caller> {
+// Queries of a failed or disconnected request give their place back instead of waiting for a slot.
+function pruneAbandoned(caller: Caller): void {
+  for (const waiter of caller.waiting.filter((entry) => entry.abandoned())) {
+    waiter.drop();
+  }
+}
+
+async function acquire(username: string, abandoned: () => boolean): Promise<Caller> {
   let caller = callers.get(username);
   if (!caller) {
     caller = { active: 0, waiting: [] };
@@ -47,29 +60,37 @@ async function acquire(username: string): Promise<Caller> {
     caller.active++;
     return caller;
   }
+  pruneAbandoned(caller);
   if (caller.waiting.length >= CALLER_QUEUE_LIMIT) {
     throw new CallerQueueFullError();
   }
   const waiting = caller.waiting;
   // A freed slot passes straight to the waiter, so `active` stays as it was.
   await new Promise<void>((resolve, reject) => {
-    const entry = () => {
+    const leave = (err: Error) => {
       clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
       waiting.splice(waiting.indexOf(entry), 1);
-      reject(new CallerQueueTimeoutError());
-    }, CALLER_WAIT_MS);
+      reject(err);
+    };
+    const entry: Waiter = {
+      wake: () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      drop: () => leave(new AbandonedQueryError()),
+      abandoned,
+    };
+    const timer = setTimeout(() => leave(new CallerQueueTimeoutError()), CALLER_WAIT_MS);
     waiting.push(entry);
   });
   return caller;
 }
 
 function release(username: string, caller: Caller): void {
+  pruneAbandoned(caller);
   const next = caller.waiting.shift();
   if (next) {
-    next();
+    next.wake();
     return;
   }
   caller.active--;
@@ -88,7 +109,7 @@ export async function inCallerSlot<T>(
   if (!username) {
     return run();
   }
-  const caller = await acquire(username);
+  const caller = await acquire(username, abandoned);
   try {
     if (abandoned()) {
       throw new AbandonedQueryError();

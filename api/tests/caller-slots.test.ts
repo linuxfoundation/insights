@@ -88,7 +88,7 @@ describe('per-caller Tinybird slots', () => {
     const waiting = inCallerSlot('slow', never, async () => 1);
     const rejected = expect(waiting).rejects.toBeInstanceOf(CallerQueueTimeoutError);
 
-    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     await rejected;
 
     hold.resolve();
@@ -111,6 +111,31 @@ describe('per-caller Tinybird slots', () => {
     await expect(later).rejects.toBeInstanceOf(AbandonedQueryError);
     expect(run).toHaveBeenCalledTimes(CALLER_SLOTS);
     expect(callerSlotsInUse('quit')).toBe(0);
+  });
+
+  it("gives a failed request's waiting places back to its caller", async () => {
+    const hold = deferred();
+    let gone = false;
+    const running = Array.from({ length: CALLER_SLOTS }, () =>
+      inCallerSlot('retry', never, () => hold.promise),
+    );
+    const stale = Array.from({ length: CALLER_QUEUE_LIMIT }, () =>
+      inCallerSlot(
+        'retry',
+        () => gone,
+        async () => 0,
+      ),
+    );
+    const dropped = Promise.allSettled(stale);
+    await flush();
+
+    gone = true;
+    const next = inCallerSlot('retry', never, async () => 'next');
+
+    expect((await dropped).every((result) => result.status === 'rejected')).toBe(true);
+    hold.resolve();
+    await Promise.all(running);
+    expect(await next).toBe('next');
   });
 
   it('runs at once without a username, as with auth disabled', async () => {

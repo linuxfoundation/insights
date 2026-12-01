@@ -104,6 +104,15 @@ beforeEach(() => {
 });
 
 describe('GET /v1-alpha/projects/{slug}/development/code-reviews (AC1)', () => {
+  it('answers 400 without calling Tinybird when the period spans more than 1000 buckets', async () => {
+    mockFetch.mockClear();
+    const res = await get(url({ startDate: undefined, endDate: undefined, granularity: 'daily' }));
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: 'invalid_request' });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('returns the code reviews summary and one bucket per granularity step', async () => {
     const res = await get(url());
     expect(res.statusCode).toBe(200);

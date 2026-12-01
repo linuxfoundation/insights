@@ -60,7 +60,7 @@ export const Granularity = Type.Unsafe<`${Exclude<SharedGranularity, SharedGranu
     SharedGranularity.YEARLY,
   ],
   description:
-    'Width of each bucket in `data`. A `weekly` bucket runs from Sunday to Saturday, in UTC. A period that spans more than 1000 buckets at this width gets a 400, so `daily` covers at most about 2.7 years; use a shorter period or a coarser granularity.',
+    'Width of each bucket in `data`. A `weekly` bucket runs from Sunday to Saturday, in UTC. A period that spans more than 1000 buckets at this width gets a 400, so `daily` covers at most about 2.7 years and needs dates, since the default period starts in 2010; use a shorter period or a coarser granularity.',
 });
 
 const pullRequestPlatform = (description: string) =>
