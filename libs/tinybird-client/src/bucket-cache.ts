@@ -18,6 +18,9 @@ interface CollectionBucketResponse {
 
 type Fetcher = <T>(path: string, query: TinybirdQuery) => Promise<TinybirdResponse<T>>;
 
+// Storage keys drop everything after `?` and fold `/`, `\` and `:`, so keys containing them alias.
+const STORAGE_SAFE_SLUG = /^[^\s?/\\:]{1,128}$/;
+
 function isClassifiedTinybirdError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'statusCode' in error);
 }
@@ -116,7 +119,7 @@ export function createBucketCache(storage: BucketCacheStorage | undefined, logge
 
   async function getBucketIdForProject(project: string, fetcher: Fetcher): Promise<number | null> {
     const projectValue = project?.toString().trim();
-    if (!projectValue) {
+    if (!projectValue || !STORAGE_SAFE_SLUG.test(projectValue)) {
       logger.warn('tinybird_bucket_invalid_project', {
         timestamp: new Date().toISOString(),
       });
@@ -218,7 +221,7 @@ export function createBucketCache(storage: BucketCacheStorage | undefined, logge
     fetcher: Fetcher,
   ): Promise<number | null> {
     const slugValue = collectionSlug?.toString().trim();
-    if (!slugValue) {
+    if (!slugValue || !STORAGE_SAFE_SLUG.test(slugValue)) {
       logger.warn('tinybird_bucket_invalid_collection', {
         timestamp: new Date().toISOString(),
       });
