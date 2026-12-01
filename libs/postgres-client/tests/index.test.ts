@@ -11,6 +11,7 @@ vi.mock('pg', () => ({
 }));
 
 import { createPostgresPool } from '../src/index.js';
+import { OCI_POSTGRES_ROOT_CA } from '../src/oci-postgres-root-ca.js';
 
 const config = {
   host: 'db.test',
@@ -21,7 +22,7 @@ const config = {
 };
 
 describe('createPostgresPool', () => {
-  it('passes the connection settings through, with TLS on', () => {
+  it('passes the connection settings through, with TLS verified against the OCI root CA', () => {
     createPostgresPool({ ...config, ssl: true });
 
     expect(poolOptions.at(-1)).toEqual({
@@ -29,7 +30,7 @@ describe('createPostgresPool', () => {
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 2000,
-      ssl: { rejectUnauthorized: false },
+      ssl: { ca: OCI_POSTGRES_ROOT_CA, host: config.host },
     });
   });
 

@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 import { Pool } from 'pg';
 
+import { OCI_POSTGRES_ROOT_CA } from './oci-postgres-root-ca.js';
+
 export interface PostgresConfig {
   host: string;
   port: number;
@@ -25,8 +27,8 @@ export function createPostgresPool(config: PostgresConfig): Pool {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
     statement_timeout: config.statementTimeoutMs,
-    // The managed databases present certificates the Node trust store does not hold.
-    ssl: config.ssl ? { rejectUnauthorized: false } : false,
+    // pg sets no servername for an IP host, so pass host for Node to check the cert's IP SANs.
+    ssl: config.ssl ? { ca: OCI_POSTGRES_ROOT_CA, host: config.host } : false,
   });
 }
 
