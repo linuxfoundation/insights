@@ -18,6 +18,7 @@ export interface DecodedOidcToken {
   auth_time?: number;
   username?: string;
   intercomJwt?: string;
+  claims?: unknown;
   hasLfxInsightsPermission?: boolean;
   isLfInsightsTeamMember?: boolean;
 }

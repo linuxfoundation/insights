@@ -1,8 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { verifyOrRefreshOidcToken } from '../utils/auth-refresh';
-import { isLocal } from '../utils/common';
-import { canViewCommunityVoice } from '../utils/jwt';
+import { canViewCommunityVoice, hasLfxInsightsPermission } from '../utils/jwt';
 import { isProtectedApiPath, requiresInsightsPermission } from '../utils/protected-routes';
 
 export default defineEventHandler(async (event) => {
@@ -24,13 +23,18 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  event.context.user = decodedToken;
+  // Re-derive from claims so a flag minted under a laxer environment isn't trusted.
+  const inInsightsGroup = hasLfxInsightsPermission(decodedToken.claims);
+  event.context.user = { ...decodedToken, hasLfxInsightsPermission: inInsightsGroup };
 
-  if (!isLocal && url.startsWith('/api/community/list') && !canViewCommunityVoice(decodedToken)) {
+  if (
+    url.startsWith('/api/community/list') &&
+    !canViewCommunityVoice({ ...decodedToken, hasLfxInsightsPermission: inInsightsGroup })
+  ) {
     throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
   }
 
-  if (!isLocal && requiresInsightsPermission(url) && !decodedToken.hasLfxInsightsPermission) {
+  if (requiresInsightsPermission(url) && !inInsightsGroup) {
     throw createError({
       statusCode: 401,
       statusMessage: `User does not belong to ${config.lfxAuth0TokenClaimGroupName}`,
