@@ -9,6 +9,8 @@ import { isIP } from 'node:net';
 import { BlockedAddressError, isPublicAddress, publicOnlyLookup } from '../utils/public-address';
 
 const MAX_REDIRECTS = 3;
+// Some image hosts (e.g. upload.wikimedia.org) answer 403 to requests without a User-Agent.
+const REQUEST_HEADERS = { Accept: 'image/*', 'User-Agent': 'lfx-insights-image-proxy' };
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_FETCHES = 16;
@@ -48,9 +50,10 @@ function assertFetchable(target: URL) {
 function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
   const send = target.protocol === 'https:' ? httpsGet : httpGet;
   return new Promise((resolve, reject) => {
-    send(target, { signal, lookup: publicOnlyLookup, headers: { Accept: 'image/*' } }, resolve).on(
-      'error',
-      (err) => reject(err instanceof BlockedAddressError ? hostNotAllowed() : err),
+    // agent: false skips the shared keep-alive pool, so every connection goes through the lookup.
+    const options = { signal, lookup: publicOnlyLookup, agent: false, headers: REQUEST_HEADERS };
+    send(target, options, resolve).on('error', (err) =>
+      reject(err instanceof BlockedAddressError ? hostNotAllowed() : err),
     );
   });
 }
