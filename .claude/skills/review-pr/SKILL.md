@@ -10,7 +10,7 @@ description: >
   before any comment lands on the PR. Use when reviewing PRs, checking PR
   quality, validating code changes, or when the user says "review", "check this
   PR", or "audit code".
-allowed-tools: Bash(gh repo view --json nameWithOwner --jq .nameWithOwner), Bash(gh pr view *), Bash(gh pr diff *), Bash(gh pr list --author *), Bash(gh api repos/*/pulls/*/comments --paginate), Bash(gh api repos/*/pulls/*/reviews --paginate), Bash(gh api repos/*/pulls/*/commits --paginate), Bash(git fetch origin), Bash(git show origin/*), Bash(git diff origin/*), Bash(git merge-base --is-ancestor origin/main origin/*), Read, Glob, Grep, Agent, AskUserQuestion
+allowed-tools: Bash(gh repo view --json nameWithOwner --jq .nameWithOwner), Bash(gh pr view *), Bash(gh pr diff *), Bash(gh pr list --author *), Bash(.claude/skills/review-pr/scripts/pr-activity.sh comments *), Bash(.claude/skills/review-pr/scripts/pr-activity.sh reviews *), Bash(.claude/skills/review-pr/scripts/pr-activity.sh commits *), Bash(git fetch origin), Bash(git show origin/*), Bash(git diff origin/*), Bash(git merge-base --is-ancestor origin/main origin/*), Read, Glob, Grep, Agent, AskUserQuestion
 ---
 
 # Insights PR Review
@@ -67,13 +67,13 @@ gh pr view <N> --json title,body,headRefName,baseRefName,author,files,additions,
 gh pr diff <N>
 
 # Previous inline review comments
-gh api repos/{owner}/{repo}/pulls/{N}/comments --paginate
+.claude/skills/review-pr/scripts/pr-activity.sh comments <N>
 
 # Previous review summaries
-gh api repos/{owner}/{repo}/pulls/{N}/reviews --paginate
+.claude/skills/review-pr/scripts/pr-activity.sh reviews <N>
 
 # Commit messages (read `.commit.message` from each entry)
-gh api repos/{owner}/{repo}/pulls/{N}/commits --paginate
+.claude/skills/review-pr/scripts/pr-activity.sh commits <N>
 
 # Update the origin/* remote-tracking branches for git show and the merge-base check (no refspec)
 git fetch origin
