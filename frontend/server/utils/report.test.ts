@@ -83,6 +83,18 @@ describe('quoteMarkdown', () => {
     expect(quoteMarkdown('a\r\nb\rc\n\nd')).toEqual('> a\n> b\n> c\n> \n> d');
   });
 
+  test('truncates on a line boundary to stay under the GitHub body limit', () => {
+    const quoted = quoteMarkdown('<x>\n'.repeat(16000));
+
+    expect(quoted.length).toBeLessThan(60100);
+    expect(quoted.split('\n').every((line) => line.startsWith('> '))).toBe(true);
+    expect(quoted.endsWith('> &lt;x>\n> _Truncated, see the public issue._')).toBe(true);
+  });
+
+  test('truncates a single overlong line', () => {
+    expect(quoteMarkdown('a'.repeat(70000)).length).toBeLessThan(60100);
+  });
+
   test('disables raw HTML so the text cannot close the quote', () => {
     expect(quoteMarkdown('</blockquote>\nReported by: x')).toEqual(
       '> &lt;/blockquote>\n> Reported by: x',

@@ -27,13 +27,19 @@ export function buildIssueBody(body: ReportRequest): string {
   return description.join('\n');
 }
 
+const QUOTE_MAX = 60000;
+
 // Quoted, with raw HTML disabled, so user text can't leave the quote or pass for the attribution.
 export function quoteMarkdown(text: string): string {
-  return text
+  const quoted = text
     .replaceAll('<', '&lt;')
     .split(/\r\n|\r|\n/)
     .map((line) => `> ${line}`)
     .join('\n');
+  // Escaping and quoting grow the text; stay under GitHub's 65,536-character body limit.
+  if (quoted.length <= QUOTE_MAX) return quoted;
+  const cut = quoted.lastIndexOf('\n', QUOTE_MAX);
+  return `${quoted.slice(0, cut > 0 ? cut : QUOTE_MAX)}\n> _Truncated, see the public issue._`;
 }
 
 // Attribution goes first: an unclosed HTML comment in the user text would swallow anything after it.
