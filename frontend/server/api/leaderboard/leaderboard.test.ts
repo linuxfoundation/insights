@@ -49,7 +49,7 @@ const row = {
   slug: 'kubernetes',
   leaderboardType: 'stars',
   isLF: 1,
-  collectionsSlugs: ['cncf', 'someones-private-list'],
+  collectionsSlugs: ['cncf', 'other-list'],
 };
 
 const event = (cmDbPool: unknown = {}) =>
@@ -73,11 +73,11 @@ describe.each(routes)('%s', (_name, path) => {
   });
 
   it('returns 404 and skips Tinybird when the collection is not visible to the caller', async () => {
-    mockGetQuery.mockReturnValue({ collectionSlug: 'someones-private-list' });
+    mockGetQuery.mockReturnValue({ collectionSlug: 'other-list' });
     mockIsVisibleBySlug.mockResolvedValue(false);
 
     await expect(handlers[path]!(event())).rejects.toMatchObject({ statusCode: 404 });
-    expect(mockIsVisibleBySlug).toHaveBeenCalledWith('someones-private-list', null);
+    expect(mockIsVisibleBySlug).toHaveBeenCalledWith('other-list', null);
     expect(mockFetchFromTinybird).not.toHaveBeenCalled();
   });
 
