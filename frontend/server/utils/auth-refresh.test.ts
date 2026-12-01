@@ -180,21 +180,52 @@ describe('verifyOrRefreshOidcToken back-channel revocation', () => {
     },
   );
 
-  it('still refreshes a legacy raw refresh cookie', async () => {
-    cookies.insights_refresh_token = 'legacy-raw-rt';
+  it.each([
+    ['a raw Auth0 refresh token', () => 'legacy-raw-rt'],
+    ['an arbitrary string', () => 'not-a-cookie'],
+    [
+      'a wrapper without sub',
+      () => signRefreshCookie({ rt: 'rt-nosub' } as Parameters<typeof signRefreshCookie>[0]),
+    ],
+  ])('rejects %s without calling Auth0 and clears the cookies', async (_label, value) => {
+    cookies.insights_refresh_token = value();
 
-    expect(await verifyOrRefreshOidcToken(event)).toMatchObject({ sid: 'sid-1' });
-    expect(refreshTokenGrant).toHaveBeenCalledWith(expect.anything(), 'legacy-raw-rt');
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(refreshTokenGrant).not.toHaveBeenCalled();
+    expectAuthCookiesCleared();
   });
 
-  it('rejects a legacy refresh whose new ID token names a revoked sid', async () => {
-    cookies.insights_refresh_token = 'legacy-revoked-rt';
+  it('fails closed when Auth0 returns an ID token for another subject', async () => {
+    const { jwtDecode } = await import('jwt-decode');
+    vi.mocked(jwtDecode).mockReturnValueOnce({ sub: 'auth0|other', sid: 'sid-1' });
+    cookies.insights_refresh_token = refreshCookie('rt-other');
+
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(setCookieValue('insights_oidc_token')).toBeUndefined();
+    expectAuthCookiesCleared();
+  });
+
+  it('treats a wrapper without auth time as older than any account-wide logout', async () => {
+    const noAuthTime = signRefreshCookie({ rt: 'rt-old-login', sub: 'auth0|u', sid: 'sid-1' });
+
+    cookies.insights_refresh_token = noAuthTime;
+    expect(await verifyOrRefreshOidcToken(event)).toMatchObject({ auth_time: 0 });
+
+    vi.clearAllMocks();
+    vi.mocked(getCookie).mockImplementation((_event, name) => cookies[name]);
+    cookies = { insights_refresh_token: noAuthTime };
+    store.set('auth:revoked_sub:auth0|u', loggedInAt);
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(refreshTokenGrant).not.toHaveBeenCalled();
+  });
+
+  it('never re-mints a revoked session from its refresh cookie', async () => {
+    cookies.insights_refresh_token = refreshCookie('rt-revoked');
     store.set('auth:revoked_sid:sid-1', now());
 
     expect(await verifyOrRefreshOidcToken(event)).toBeNull();
-    expect(refreshTokenGrant).toHaveBeenCalledTimes(1);
+    expect(refreshTokenGrant).not.toHaveBeenCalled();
     expect(setCookieValue('insights_oidc_token')).toBeUndefined();
-    expectAuthCookiesCleared();
   });
 });
 
@@ -211,16 +242,15 @@ describe('session and refresh cookies cannot stand in for each other', () => {
     expect(await verifyOrRefreshOidcToken(event)).toBeNull();
   });
 
-  it('reads a session-key token in the refresh cookie as an opaque legacy value', async () => {
+  it('rejects a session-key token in the refresh cookie', async () => {
     const forged = jwt.sign(
       { typ: 'insights-refresh', rt: 'inner', sub: 'auth0|u', sid: 'sid-1', auth_time: loggedInAt },
       secret,
     );
     cookies.insights_refresh_token = forged;
 
-    await verifyOrRefreshOidcToken(event);
-
-    expect(refreshTokenGrant).toHaveBeenCalledWith(expect.anything(), forged);
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(refreshTokenGrant).not.toHaveBeenCalled();
   });
 
   it('does not trust an expired refresh wrapper', async () => {
@@ -230,9 +260,9 @@ describe('session and refresh cookies cannot stand in for each other', () => {
     vi.useRealTimers();
     cookies.insights_refresh_token = expired;
 
-    await verifyOrRefreshOidcToken(event);
-
-    expect(refreshTokenGrant).toHaveBeenCalledWith(expect.anything(), expired);
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(refreshTokenGrant).not.toHaveBeenCalled();
+    expectAuthCookiesCleared();
   });
 });
 
@@ -247,14 +277,12 @@ describe('revokeRefreshToken', () => {
     });
   });
 
-  it('revokes a legacy cookie that holds the raw Auth0 token', async () => {
+  it('sends nothing to Auth0 for a cookie that is not a verified wrapper', async () => {
     cookies.insights_refresh_token = 'raw-rt';
 
     await revokeRefreshToken(event);
 
-    expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'raw-rt', {
-      token_type_hint: 'refresh_token',
-    });
+    expect(tokenRevocation).not.toHaveBeenCalled();
   });
 
   it('reaches the Auth0 host when the domain is configured with a scheme', async () => {
