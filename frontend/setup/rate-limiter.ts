@@ -51,6 +51,12 @@ const rateLimiterConfig: RateLimiterConfig = {
       maxRequests: 10,
       windowSeconds: 60, // stricter than the default limit to blunt bot-driven OG image render load
     },
+    {
+      route: '/api/image-proxy',
+      methods: ['GET'],
+      maxRequests: 60,
+      windowSeconds: 60, // one bucket per client however the url query varies
+    },
   ],
 
   // /24 subnet rate limit — catches coordinated bot attacks from multiple IPs in the same subnet

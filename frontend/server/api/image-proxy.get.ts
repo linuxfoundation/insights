@@ -5,6 +5,9 @@
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
+const MAX_CONCURRENT_FETCHES = 16;
+
+let activeFetches = 0;
 
 const PRIVATE_HOST_PATTERNS = [
   /^localhost$/i,
@@ -23,6 +26,25 @@ function isPublicHost(hostname: string): boolean {
   if (!hostname) return false;
   if (PRIVATE_172.test(hostname)) return false;
   return !PRIVATE_HOST_PATTERNS.some((re) => re.test(hostname));
+}
+
+const tooLarge = () => createError({ statusCode: 413, statusMessage: 'Image too large' });
+
+async function readLimited(body: ReadableStream<Uint8Array>): Promise<Buffer> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total);
 }
 
 export default defineEventHandler(async (event) => {
@@ -45,6 +67,12 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Host not allowed' });
   }
 
+  if (activeFetches >= MAX_CONCURRENT_FETCHES) {
+    setHeader(event, 'Retry-After', 1);
+    throw createError({ statusCode: 503, statusMessage: 'Too many image requests' });
+  }
+  activeFetches++;
+
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
@@ -64,10 +92,11 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 415, statusMessage: 'Not an image' });
     }
 
-    const buffer = Buffer.from(await upstream.arrayBuffer());
-    if (buffer.byteLength > MAX_BYTES) {
-      throw createError({ statusCode: 413, statusMessage: 'Image too large' });
+    if (Number(upstream.headers.get('content-length')) > MAX_BYTES) {
+      throw tooLarge();
     }
+
+    const buffer = await readLimited(upstream.body);
 
     setHeader(event, 'Content-Type', contentType);
     setHeader(event, 'Cache-Control', 'public, max-age=86400, immutable');
@@ -78,5 +107,8 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
   } finally {
     clearTimeout(timeout);
+    // Drops any unread upstream body (rejected responses); a no-op once the body is fully read.
+    controller.abort();
+    activeFetches--;
   }
 });
