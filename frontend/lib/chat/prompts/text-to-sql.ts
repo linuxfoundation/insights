@@ -3,6 +3,8 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
+import { COPILOT_SQL_TABLES } from '../sql-guard';
+
 /**
  * Load reference documentation files
  */
@@ -46,6 +48,7 @@ Instructions:
 4. You have maximum 3 steps - use them wisely
 5. Your final response MUST contain the SQL query in markdown code block
 6. **IMPORTANT: Always add LIMIT 100 to your query unless a specific limit is mentioned**
+7. Query only these tables: ${COPILOT_SQL_TABLES.join(', ')}. Rows are limited to the current project automatically.
 
 CRITICAL: After understanding the schema, stop using tools and write the SQL query!
 

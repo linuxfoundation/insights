@@ -184,7 +184,7 @@ The instruction execution layer provides functions to execute the instructions g
    - **Formula evaluation**: Arithmetic parser (see formula.ts); the formula is never run as code
 4. Returns combined data array
 
-#### `executeTextToSqlInstructions(query: TextToSqlInstructions)`
+#### `executeTextToSqlInstructions(query: TextToSqlInstructions, segmentId: string)`
 
 1. Executes SQL query via Tinybird's Query API
 2. Handles authentication and formatting
