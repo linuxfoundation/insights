@@ -113,17 +113,20 @@ const handleUpdateResultsClick = async () => {
     );
   } catch (error) {
     console.error('Failed to trigger security update:', error);
-    const statusCode = (error as { statusCode?: number })?.statusCode;
-    const isAlreadyRunning = statusCode === 429;
+    const { statusCode, statusMessage } = (error || {}) as {
+      statusCode?: number;
+      statusMessage?: string;
+    };
+    const isThrottled = statusCode === 429;
     showToast(
-      isAlreadyRunning
-        ? 'A security update is already running for this repository. Please wait for it to finish before triggering another one.'
+      isThrottled
+        ? statusMessage || 'An update was requested recently. Please try again later.'
         : 'An error occurred while triggering the update',
       ToastTypesEnum.negative,
       'circle-exclamation',
       5000,
       {
-        summary: isAlreadyRunning ? 'Update already in progress' : 'Failed to update results',
+        summary: isThrottled ? 'Update not started' : 'Failed to update results',
       },
     );
   } finally {

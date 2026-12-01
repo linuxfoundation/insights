@@ -16,38 +16,54 @@ export const MAX_TRIGGERS_GLOBAL = 100;
 const tooMany = (statusMessage: string) => createError({ statusCode: 429, statusMessage });
 
 async function incrementWindow(redis: RedisClientType, key: string): Promise<number> {
-  await redis.set(key, 0, { NX: true, EX: WINDOW_SECONDS });
-  return redis.incr(key);
+  const count = await redis.incr(key);
+  // A counter left without a TTL would block forever, so repair it whenever one is found.
+  if (count === 1 || (await redis.ttl(key)) === -1) {
+    await redis.expire(key, WINDOW_SECONDS);
+  }
+  return count;
 }
 
+/**
+ * Claims a trigger slot for the target and returns a release function to call when the
+ * workflow does not start.
+ */
 export async function claimWorkflowTriggerWith(
   redis: RedisClientType,
   userId: string,
   target: string,
-): Promise<void> {
-  if ((await incrementWindow(redis, `workflow-trigger:user:${userId}`)) > MAX_TRIGGERS_PER_USER) {
-    throw tooMany('Too many updates requested. Please try again later.');
-  }
-  if ((await incrementWindow(redis, 'workflow-trigger:global')) > MAX_TRIGGERS_GLOBAL) {
-    throw tooMany('Too many updates are running. Please try again later.');
-  }
-  const claimed = await redis.set(`workflow-trigger:target:${target}`, userId, {
-    NX: true,
-    EX: TARGET_COOLDOWN_SECONDS,
-  });
+): Promise<() => Promise<void>> {
+  const targetKey = `workflow-trigger:target:${target}`;
+  const claimed = await redis.set(targetKey, userId, { NX: true, EX: TARGET_COOLDOWN_SECONDS });
   if (!claimed) {
     throw tooMany('An update was requested recently. Please try again later.');
   }
+  const release = async () => {
+    await redis.del(targetKey);
+  };
+
+  if ((await incrementWindow(redis, `workflow-trigger:user:${userId}`)) > MAX_TRIGGERS_PER_USER) {
+    await release();
+    throw tooMany('You have requested too many updates. Please try again later.');
+  }
+  if ((await incrementWindow(redis, 'workflow-trigger:global')) > MAX_TRIGGERS_GLOBAL) {
+    await release();
+    throw tooMany('Too many updates are running. Please try again later.');
+  }
+  return release;
 }
 
 /**
- * Enforces per-user, global and per-target limits before starting an on-demand workflow.
- * Fails closed when Redis is configured but unreachable.
+ * Enforces per-target, per-user and global limits before starting an on-demand workflow.
+ * Skipped when Redis is not configured (local development).
  */
-export async function claimWorkflowTrigger(event: H3Event, target: string): Promise<void> {
+export async function claimWorkflowTrigger(
+  event: H3Event,
+  target: string,
+): Promise<() => Promise<void>> {
   const config = useRuntimeConfig();
   if (!config.redisUrl) {
-    return;
+    return async () => {};
   }
 
   const user = event.context.user as DecodedOidcToken | undefined;
@@ -64,5 +80,5 @@ export async function claimWorkflowTrigger(event: H3Event, target: string): Prom
     throw createError({ statusCode: 503, statusMessage: 'Service temporarily unavailable' });
   }
 
-  await claimWorkflowTriggerWith(redis, user.sub, target);
+  return claimWorkflowTriggerWith(redis, user.sub, target);
 }

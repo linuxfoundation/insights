@@ -14,10 +14,12 @@ global.createError = vi.fn((error) => error);
 
 function createRedisMock() {
   const store = new Map<string, number | string>();
+  const ttls = new Map<string, number>();
   const redis = {
-    set: vi.fn(async (key: string, value: number | string, opts: { NX?: boolean }) => {
+    set: vi.fn(async (key: string, value: string, opts: { NX?: boolean; EX?: number }) => {
       if (opts?.NX && store.has(key)) return null;
       store.set(key, value);
+      if (opts?.EX) ttls.set(key, opts.EX);
       return 'OK';
     }),
     incr: vi.fn(async (key: string) => {
@@ -25,22 +27,32 @@ function createRedisMock() {
       store.set(key, next);
       return next;
     }),
+    ttl: vi.fn(async (key: string) => (store.has(key) ? (ttls.get(key) ?? -1) : -2)),
+    expire: vi.fn(async (key: string, seconds: number) => {
+      ttls.set(key, seconds);
+      return 1;
+    }),
+    del: vi.fn(async (key: string) => {
+      ttls.delete(key);
+      return store.delete(key) ? 1 : 0;
+    }),
   };
-  return { redis: redis as unknown as RedisClientType, store };
+  return { redis: redis as unknown as RedisClientType, store, ttls };
 }
 
 describe('claimWorkflowTriggerWith', () => {
   let redis: RedisClientType;
   let store: Map<string, number | string>;
+  let ttls: Map<string, number>;
 
   beforeEach(() => {
-    ({ redis, store } = createRedisMock());
+    ({ redis, store, ttls } = createRedisMock());
   });
 
-  it('allows the first trigger for a target and sets TTLs on every key', async () => {
-    await expect(claimWorkflowTriggerWith(redis, 'user-1', 'repo-a')).resolves.toBeUndefined();
-    for (const call of vi.mocked(redis.set).mock.calls) {
-      expect(call[2]).toMatchObject({ NX: true, EX: expect.any(Number) });
+  it('allows the first trigger and gives every key a TTL', async () => {
+    await claimWorkflowTriggerWith(redis, 'user-1', 'repo-a');
+    for (const key of store.keys()) {
+      expect(ttls.get(key)).toBeGreaterThan(0);
     }
   });
 
@@ -49,9 +61,18 @@ describe('claimWorkflowTriggerWith', () => {
     await expect(claimWorkflowTriggerWith(redis, 'user-2', 'repo-a')).rejects.toMatchObject({
       statusCode: 429,
     });
+    expect(store.get('workflow-trigger:user:user-2')).toBeUndefined();
   });
 
-  it('caps triggers per user across different targets', async () => {
+  it('frees the target when the caller releases it', async () => {
+    const release = await claimWorkflowTriggerWith(redis, 'user-1', 'repo-a');
+    await release();
+    await expect(claimWorkflowTriggerWith(redis, 'user-1', 'repo-a')).resolves.toBeTypeOf(
+      'function',
+    );
+  });
+
+  it('caps triggers per user across targets without claiming the refused target', async () => {
     for (let i = 0; i < MAX_TRIGGERS_PER_USER; i++) {
       await claimWorkflowTriggerWith(redis, 'user-1', `repo-${i}`);
     }
@@ -63,8 +84,16 @@ describe('claimWorkflowTriggerWith', () => {
 
   it('caps triggers globally across users', async () => {
     store.set('workflow-trigger:global', MAX_TRIGGERS_GLOBAL);
+    ttls.set('workflow-trigger:global', 100);
     await expect(claimWorkflowTriggerWith(redis, 'user-9', 'repo-z')).rejects.toMatchObject({
       statusCode: 429,
     });
+    expect(store.has('workflow-trigger:target:repo-z')).toBe(false);
+  });
+
+  it('repairs a counter that lost its TTL', async () => {
+    store.set('workflow-trigger:global', 5);
+    await claimWorkflowTriggerWith(redis, 'user-1', 'repo-a');
+    expect(ttls.get('workflow-trigger:global')).toBeGreaterThan(0);
   });
 });
