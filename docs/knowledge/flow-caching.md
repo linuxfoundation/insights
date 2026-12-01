@@ -89,7 +89,6 @@ key holds the build SHA, a new API deploy starts on fresh keys.
 | Manual production deploy of `frontend`    | The whole Redis instance (`FLUSHALL`)                                         | `.github/workflows/production-deploy.yaml`              |
 | Production Cache Flush, by hand           | The whole Redis instance                                                      | `.github/workflows/production-cache-flush.yaml`         |
 | Production Cache Flush (Partial), by hand | Keys for one project, the projects of one collection, or leaderboards         | `.github/workflows/production-cache-flush-partial.yaml` |
-| A collection like or unlike               | Redis keys containing `collection`                                            | `frontend/server/utils/cache.ts`                        |
 
 The partial workflow matches the 16-character Nitro key prefix, so a project flush also clears
 other projects whose slugs share the same first six characters. Staging deploys clear nothing.
