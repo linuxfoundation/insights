@@ -1,6 +1,9 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 
+import { IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+
 import type { RedisClientType } from '@redis/client';
 import type { H3Event } from 'h3';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
@@ -40,17 +43,8 @@ const baseConfig: RateLimiterConfig = {
 const mockRedisClient = {} as unknown as RedisClientType;
 
 function createEvent(): H3Event {
-  return {
-    path: '/api/test',
-    method: 'GET',
-    node: {
-      req: {
-        socket: {
-          remoteAddress: '127.0.0.1',
-        },
-      },
-    },
-  } as unknown as H3Event;
+  const req = new IncomingMessage(new Socket());
+  return { path: '/api/test', method: 'GET', node: { req } } as unknown as H3Event;
 }
 
 describe('handleRateLimiting', () => {
@@ -72,6 +66,34 @@ describe('handleRateLimiting', () => {
 
     expect(checkRateLimitMock).not.toHaveBeenCalled();
     expect(mockSetResponseHeaders).not.toHaveBeenCalled();
+  });
+
+  it('skips in-process SSR sub-requests, which are not node IncomingMessage instances', async () => {
+    const event = {
+      path: '/api/project/k8s',
+      method: 'GET',
+      node: { req: { headers: {}, socket: { remoteAddress: '' } } },
+    } as unknown as H3Event;
+
+    await handleRateLimiting(event, { ...baseConfig }, mockRedisClient);
+
+    expect(checkRateLimitMock).not.toHaveBeenCalled();
+  });
+
+  it('still counts a real client request whatever headers it sends', async () => {
+    const event = createEvent();
+    event.node.req.headers = { 'x-forwarded-for': '127.0.0.1', 'x-internal': '1' };
+    checkRateLimitMock.mockResolvedValue({
+      allowed: true,
+      limit: 10,
+      remaining: 9,
+      resetIn: 30,
+      current: 1,
+    });
+
+    await handleRateLimiting(event, { ...baseConfig }, mockRedisClient);
+
+    expect(checkRateLimitMock).toHaveBeenCalledOnce();
   });
 
   it('sets rate limit headers when request is allowed', async () => {

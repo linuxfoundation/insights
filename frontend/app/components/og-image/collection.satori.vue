@@ -3,7 +3,7 @@ Copyright (c) 2025 The Linux Foundation and each contributor.
 SPDX-License-Identifier: MIT
 -->
 <template>
-  <!-- Curated Collection Layout - no ssoUserId, shows collection logo -->
+  <!-- Curated Collection Layout - shows collection logo -->
   <div
     v-if="!isCommunity"
     style="width: 1200px; height: 630px; position: relative; display: flex"
@@ -111,7 +111,7 @@ SPDX-License-Identifier: MIT
     />
   </div>
 
-  <!-- Community Collection Layout - has ssoUserId, shows project logos -->
+  <!-- Community Collection Layout - shows project logos -->
   <div
     v-else
     style="width: 1200px; height: 630px; position: relative; display: flex"
@@ -241,8 +241,7 @@ const stripEmojis = (text: string): string => {
     .trim();
 };
 
-// Community collections have an ssoUserId (created by a user)
-const isCommunity = computed(() => !!collection.value?.ssoUserId);
+const isCommunity = computed(() => !!collection.value?.isCommunity);
 const collectionLogo = computed(() => collection.value?.logoUrl || '');
 
 const safeName = computed(() => stripEmojis(collection.value?.name || ''));

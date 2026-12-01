@@ -47,10 +47,7 @@ const externals = {
   },
 };
 
-// A single-segment `*` in these patterns collides with the `:slug` param node that the real
-// `/api/project/[slug]/**` API routes register in Nitro's radix3 router, corrupting route
-// resolution for every route under `/api/project/:slug/**`. `**` matches one-or-more segments
-// without introducing a conflicting node type.
+// Use `:slug` for a project segment: a `*` collides with the router's `:slug` node and a mid `**` never matches.
 const noCacheHeaders = {
   'cache-control': 'max-age=0, no-cache, no-store, must-revalidate, s-maxage=0',
 };
@@ -80,10 +77,36 @@ export default {
         : {}),
     },
     '/api/security/**': { cache: false, headers: noCacheHeaders, prerender: false },
-    '/api/project/**/security/**': { headers: noCacheHeaders, prerender: false },
+    // Nitro picks the cache wrapper by matching route rules against the handler's route with
+    // params replaced by `_`, so only a `:slug` pattern covers both that and a real request path.
+    // Every route jwt-auth gates must resolve to `cache: false` (enforced in caching.test.ts).
+    '/api/project/:slug/security/vulnerabilities': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-summary': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-by-severity': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-by-ecosystem': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/community/list': { cache: false, headers: noCacheHeaders, prerender: false },
+    '/api/docs-readiness/update': { cache: false, headers: noCacheHeaders, prerender: false },
     ...(process.env.NUXT_APP_ENV === 'production'
       ? {
           '/api/health': { cache: false },
+          // Anonymous callers choose both the image and the cache key; browsers cache it instead.
+          '/api/image-proxy': { cache: false },
           '/api/events': { cache: false },
           '/api/chat/**': { cache: false },
           '/api/health/live': { cache: false },
@@ -99,15 +122,14 @@ export default {
           '/report/health-score-coverage': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/collection': { cache: false },
           '/api/collection/**': { cache: false },
-          '/api/community/list': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/community/**': { cache: false },
           '/api/search': { cache: { maxAge: longCache, base: 'redis' } },
           '/api/category': { cache: { maxAge: longCache, base: 'redis' } },
           // No stale-while-revalidate, so a stale cached 200 cannot mask a collection filter's 404.
           '/api/leaderboard': { cache: { maxAge: longCache, base: 'redis', swr: false } },
           '/api/leaderboard/**': { cache: { maxAge: longCache, base: 'redis', swr: false } },
-          // No stale-while-revalidate, so a stale cached 200 cannot mask a collection filter's 404.
-          '/api/project': { cache: { maxAge: longCache, base: 'redis', swr: false } },
+          // The handler caches itself with a normalized key (server/api/project/index.ts).
+          '/api/project': { cache: false },
           '/api/project/collections': { cache: false },
           '/api/repository/collections': { cache: false },
           '/api/ossindex': { cache: { maxAge: longCache, base: 'redis' } },
@@ -133,6 +155,8 @@ export default {
       redis: {
         driver: 'redis',
         url: redisUrl,
+        // Nitro sets no expiry on swr route-cache writes; writers with their own ttl keep it.
+        ttl: cacheMountTtl,
       },
       // Nitro's default cache base (`/cache/**`) is unmounted, so it falls back to an
       // in-memory driver that nuxt-og-image fills with rendered images and never evicts.

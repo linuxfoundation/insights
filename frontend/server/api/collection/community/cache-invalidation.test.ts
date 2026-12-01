@@ -68,7 +68,7 @@ describe('collection updates and cached collection-filtered responses', () => {
 
     expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
       'apileaderboard',
-      'apiproject.',
+      'projectlistcache',
       'apiseositemapcol',
       '__sitemap__colle',
     ]);
@@ -89,7 +89,7 @@ describe('collection updates and cached collection-filtered responses', () => {
     expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
     expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
       'apileaderboard',
-      'apiproject.',
+      'projectlistcache',
       'apiseositemapcol',
       '__sitemap__colle',
     ]);

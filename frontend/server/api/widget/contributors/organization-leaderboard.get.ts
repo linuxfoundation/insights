@@ -6,6 +6,7 @@ import { ActivityTypes, ActivityPlatforms } from '@lfx-insights/types';
 import { createDataSource } from '~~/server/data/data-sources';
 import type { OrganizationsLeaderboardFilter } from '~~/server/data/types';
 import { getBooleanQueryParam, getWidgetScope } from '~~/server/utils/common';
+import { parseLimitOffsetQuery } from '~~/server/utils/pagination';
 
 /**
  * Frontend expects the data to be in the following format:
@@ -43,8 +44,7 @@ export default defineEventHandler(async (event) => {
   const activityType = query.activityType as ActivityTypes;
   const includeCodeContributions = getBooleanQueryParam(query, 'includeCodeContributions', true);
   const includeCollaborations = getBooleanQueryParam(query, 'includeCollaborations', false);
-  const limit = query.limit ? parseInt(query.limit as string, 10) : 10;
-  const offset = query.offset ? parseInt(query.offset as string, 10) : 0;
+  const { limit, offset } = parseLimitOffsetQuery(query, { defaultLimit: 10, maxLimit: 100 });
 
   const repos = Array.isArray(query.repos) ? query.repos : query.repos ? [query.repos] : undefined;
 

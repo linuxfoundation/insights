@@ -3,7 +3,13 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { paginationTotal, paginationHasMore, parsePaginationQuery } from './pagination';
+import {
+  paginationTotal,
+  paginationHasMore,
+  parseCappedInteger,
+  parseLimitOffsetQuery,
+  parsePaginationQuery,
+} from './pagination';
 
 describe('paginationTotal', () => {
   it('uses rows_before_limit_at_least when present, even when it is 0', () => {
@@ -94,4 +100,38 @@ describe('parsePaginationQuery', () => {
       expect(parsePaginationQuery({ page: value }, opts).page).toBe(0);
     },
   );
+});
+
+describe('parseLimitOffsetQuery', () => {
+  const options = { defaultLimit: 10, maxLimit: 100 };
+
+  it('caps an oversized limit', () => {
+    expect(parseLimitOffsetQuery({ limit: '2000000000', offset: '20' }, options)).toEqual({
+      limit: 100,
+      offset: 20,
+    });
+  });
+
+  it('falls back to defaults for negative, NaN, empty and missing values', () => {
+    expect(parseLimitOffsetQuery({ limit: '-5', offset: '-1' }, options)).toEqual({
+      limit: 10,
+      offset: 0,
+    });
+    expect(parseLimitOffsetQuery({ limit: 'abc', offset: '' }, options)).toEqual({
+      limit: 10,
+      offset: 0,
+    });
+    expect(parseLimitOffsetQuery(undefined, options)).toEqual({ limit: 10, offset: 0 });
+  });
+});
+
+describe('parseCappedInteger', () => {
+  it('caps large values and drops invalid ones', () => {
+    expect(parseCappedInteger('2147483647', 10)).toBe(10);
+    expect(parseCappedInteger('5', 10)).toBe(5);
+    expect(parseCappedInteger('0', 10)).toBeUndefined();
+    expect(parseCappedInteger('-3', 10)).toBeUndefined();
+    expect(parseCappedInteger('x', 10)).toBeUndefined();
+    expect(parseCappedInteger(undefined, 10)).toBeUndefined();
+  });
 });

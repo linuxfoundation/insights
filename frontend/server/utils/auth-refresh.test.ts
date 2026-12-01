@@ -4,10 +4,10 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { deleteCookie, getCookie, setCookie, type H3Event } from 'h3';
 import jwt from 'jsonwebtoken';
-import { refreshTokenGrant } from 'openid-client';
+import { discovery, refreshTokenGrant, tokenRevocation } from 'openid-client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { signRefreshCookie, verifyOrRefreshOidcToken } from './auth-refresh';
+import { revokeRefreshToken, signRefreshCookie, verifyOrRefreshOidcToken } from './auth-refresh';
 
 vi.mock('h3', async (importOriginal) => ({
   ...(await importOriginal<typeof import('h3')>()),
@@ -22,12 +22,15 @@ vi.mock('openid-client', () => ({
     expires_in: 60,
     refresh_token: 'rt-next',
   })),
+  tokenRevocation: vi.fn(async () => undefined),
 }));
 vi.mock('jwt-decode', () => ({ jwtDecode: vi.fn(() => ({ sub: 'auth0|u', sid: 'sid-1' })) }));
 
 const secret = 'test-secret';
+const publicOverride = vi.hoisted(() => ({ value: undefined as object | undefined }));
 mockNuxtImport('useRuntimeConfig', (original) => () => ({
   ...original(),
+  ...(publicOverride.value && { public: publicOverride.value }),
   auth0ClientSecret: 'test-secret',
   auth0CookieDomain: 'insights.example',
   lfxAuth0TokenClaimGroupKey: 'claims',
@@ -228,5 +231,59 @@ describe('session and refresh cookies cannot stand in for each other', () => {
     await verifyOrRefreshOidcToken(event);
 
     expect(refreshTokenGrant).toHaveBeenCalledWith(expect.anything(), expired);
+  });
+});
+
+describe('revokeRefreshToken', () => {
+  it('revokes the Auth0 refresh token carried in the cookie', async () => {
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'rt-live', {
+      token_type_hint: 'refresh_token',
+    });
+  });
+
+  it('revokes a legacy cookie that holds the raw Auth0 token', async () => {
+    cookies.insights_refresh_token = 'raw-rt';
+
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'raw-rt', {
+      token_type_hint: 'refresh_token',
+    });
+  });
+
+  it('reaches the Auth0 host when the domain is configured with a scheme', async () => {
+    publicOverride.value = { auth0Domain: 'https://sso.example', auth0ClientId: 'client' };
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+
+    await revokeRefreshToken(event);
+    publicOverride.value = undefined;
+
+    expect(discovery).toHaveBeenCalledWith(
+      new URL('https://sso.example'),
+      'client',
+      undefined,
+      undefined,
+      { timeout: 5 },
+    );
+  });
+
+  it('does nothing without a refresh cookie', async () => {
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).not.toHaveBeenCalled();
+  });
+
+  it('does not throw when Auth0 rejects the revocation', async () => {
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(tokenRevocation).mockRejectedValueOnce(new Error('body token=rt-live'));
+
+    await expect(revokeRefreshToken(event)).resolves.toBeUndefined();
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('rt-live');
+    errorSpy.mockRestore();
   });
 });

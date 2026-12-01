@@ -12,6 +12,9 @@ import type { TinybirdResponse } from './tinybird';
  */
 const inFlightRequests = new Map<string, Promise<number | null>>();
 
+// Project slugs are alphanumeric with . _ - (longest today is 65 chars), so none alias in storage.
+const PROJECT_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
 /** Per-key invalidation counters so a stale in-flight write can't repopulate a just-cleared cache entry. */
 const invalidationGenerations = new Map<string, number>();
 let globalInvalidationGeneration = 0;
@@ -89,7 +92,7 @@ export async function getBucketIdForProject(
 ): Promise<number | null> {
   // Validate input
   const projectValue = project?.toString().trim();
-  if (!projectValue || projectValue.length === 0) {
+  if (!projectValue || !PROJECT_SLUG_PATTERN.test(projectValue)) {
     console.warn(
       JSON.stringify({
         message: 'tinybird_bucket_invalid_project',
@@ -121,40 +124,42 @@ export async function getBucketIdForProject(
 
   // Create and store the fetch promise immediately to prevent race conditions
   const fetchPromise = (async () => {
-    // Try to get from Redis cache first
     try {
-      const storage = useStorage('redis');
-      const cachedBucketId = await storage.getItem<number>(cacheKey);
+      // Try to get from Redis cache first
+      try {
+        const storage = useStorage('redis');
+        const cachedBucketId = await storage.getItem<number>(cacheKey);
 
-      if (cachedBucketId !== null && cachedBucketId !== undefined) {
-        return cachedBucketId;
+        if (cachedBucketId !== null && cachedBucketId !== undefined) {
+          return cachedBucketId;
+        }
+      } catch (cacheError) {
+        console.error(`Failed to read from Redis cache for project ${projectValue}:`, cacheError);
       }
-    } catch (cacheError) {
-      console.error(`Failed to read from Redis cache for project ${projectValue}:`, cacheError);
-    }
 
-    try {
-      const bucketId = await fetchBucketIdFromTinybird(projectValue, fetcher);
+      try {
+        const bucketId = await fetchBucketIdFromTinybird(projectValue, fetcher);
 
-      if (bucketId === null) {
+        if (bucketId === null) {
+          return null;
+        }
+
+        if (currentGeneration(cacheKey) === generation) {
+          await writeToCache(cacheKey, bucketId, `project ${projectValue}`);
+        }
+
+        return bucketId;
+      } catch (error: unknown) {
+        // Propagate all classified Tinybird errors (401/403/404/429/5xx) instead of
+        // masking auth/permission failures as a false "project not found".
+        if (error && typeof error === 'object' && 'statusCode' in error) {
+          throw error;
+        }
+        console.warn(`Failed to fetch bucketId for project ${projectValue}:`, error);
         return null;
       }
-
-      if (currentGeneration(cacheKey) === generation) {
-        await writeToCache(cacheKey, bucketId, `project ${projectValue}`);
-      }
-
-      return bucketId;
-    } catch (error: unknown) {
-      // Propagate all classified Tinybird errors (401/403/404/429/5xx) instead of
-      // masking auth/permission failures as a false "project not found".
-      if (error && typeof error === 'object' && 'statusCode' in error) {
-        throw error;
-      }
-      console.warn(`Failed to fetch bucketId for project ${projectValue}:`, error);
-      return null;
     } finally {
-      // Clean up in-flight request tracker
+      // Every outcome, cache hit included, must drop the in-flight entry.
       inFlightRequests.delete(projectValue);
     }
   })();

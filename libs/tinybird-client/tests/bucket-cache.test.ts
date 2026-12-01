@@ -360,3 +360,34 @@ describe('createBucketCache — getBucketIdForCollection', () => {
     expect(freshFetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('createBucketCache — slug validation', () => {
+  it.each(['cncf?x=1', 'cncf/a', 'cncf\\a', 'cncf:a', 'a b', 'x'.repeat(129)])(
+    'rejects %s before any cache or Tinybird lookup',
+    async (slug) => {
+      const storage = createMemoryStorage();
+      const getItem = vi.spyOn(storage, 'getItem');
+      const cache = createBucketCache(storage, logger);
+      const fetcher = vi.fn();
+
+      expect(await cache.getBucketIdForCollection(slug, fetcher)).toBeNull();
+      expect(await cache.getBucketIdForProject(slug, fetcher)).toBeNull();
+      expect(getItem).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts real collection slug shapes', async () => {
+    const cache = createBucketCache(createMemoryStorage(), logger);
+    const fetcher = vi.fn().mockResolvedValue(bucketResponse(4));
+
+    for (const slug of [
+      'c++-utility-libraries',
+      '2d-canvas-&-rendering-engines',
+      '-net-json-libraries',
+      'agentic-ai-foundation-(aaif)',
+    ]) {
+      expect(await cache.getBucketIdForCollection(slug, fetcher)).toBe(4);
+    }
+  });
+});

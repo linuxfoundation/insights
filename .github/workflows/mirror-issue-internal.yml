@@ -68,15 +68,18 @@ jobs:
               return { fieldId: field.id, optionId: option.id };
             });
 
-            // Same footer format as buildInternalIssueBody() in frontend/server/utils/report.ts
+            // Same format as buildInternalIssueBody() in frontend/server/utils/report.ts
             const publicLine = `Public issue: ${issue.html_url}`;
 
-            // Re-runs reuse the earlier copy. Only the app-written footer after the last separator
-            // counts, so a public body quoting another issue's URL cannot claim that issue's copy.
+            // Re-runs reuse the earlier copy. A copy is the attribution, `---`, then only quoted lines, so a
+            // public body quoting another issue's URL cannot claim that issue's copy.
             const isCopyOf = (candidate) => {
               if (candidate.user?.login !== process.env.APP_BOT || candidate.pull_request) return false;
               const text = candidate.body || '';
-              return text.slice(text.lastIndexOf('\n---\n')).split('\n').includes(publicLine);
+              const end = text.indexOf('\n\n---\n\n');
+              return end !== -1
+                && text.slice(0, end).split('\n').includes(publicLine)
+                && text.slice(end + 7).split('\n').every((line) => line.startsWith('> '));
             };
             // Newest issues first (search indexing lags new issues), then search for older copies.
             const { data: recent } = await github.rest.issues.listForRepo({
@@ -110,11 +113,19 @@ jobs:
                   }
                 }
               }
+              // Attribution first, body quoted with raw HTML disabled: an unclosed <!-- hides whatever follows.
+              let quoted = (issue.body || '').replaceAll('<', '&lt;').split(/\r\n|\r|\n/)
+                .map((line) => `> ${line}`).join('\n');
+              // Escaping and quoting grow the body; stay under GitHub's 65,536-character limit.
+              if (quoted.length > 60000) {
+                const cut = quoted.lastIndexOf('\n', 60000);
+                quoted = `${quoted.slice(0, cut > 0 ? cut : 60000)}\n> _Truncated, see the public issue._`;
+              }
               const body = [
-                issue.body || '',
-                '---',
                 publicLine,
                 `Reported by: GitHub user [${issue.user.login}](${issue.user.html_url})`,
+                '---',
+                quoted,
               ].join('\n\n');
               ({ data: copy } = await github.rest.issues.create({ owner, repo, title: issue.title, body, labels }));
             }

@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { getBooleanQueryParam } from '~~/server/utils/common';
-import { paginationTotal, paginationHasMore } from '~~/server/utils/pagination';
+import {
+  paginationTotal,
+  paginationHasMore,
+  parsePaginationQuery,
+} from '~~/server/utils/pagination';
 import type { VulnerabilityListItem } from '~~/types/security/vulnerabilities.types';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -20,8 +24,10 @@ export default defineEventHandler(
     const count = getBooleanQueryParam(query, 'count', false);
     const ecosystem: string | undefined = (query.ecosystem as string) || undefined;
     const orderByDirection: string | undefined = (query.orderByDirection as string) || undefined;
-    const page: number = Number(query.page) || 0;
-    const pageSize: number = Number(query.pageSize) || 20;
+    const { page, pageSize } = parsePaginationQuery(query, {
+      defaultPageSize: 20,
+      maxPageSize: 100,
+    });
     const severity: string | undefined = (query.severity as string) || undefined;
     const status: string | undefined = (query.status as string) || undefined;
 

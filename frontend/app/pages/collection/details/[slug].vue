@@ -100,6 +100,12 @@ const { data, isPending, suspense, isError, error } = useQuery<Collection>({
   retry: false,
 });
 
+// isOwner is computed for the session that fetched, so refetch when the user signs in or out in place.
+watch(
+  () => user.value?.sub,
+  () => queryClient.invalidateQueries({ queryKey }),
+);
+
 let lastCollectionId: string | undefined;
 
 // Mirrors project/[slug].vue's date-range initialization: without this, useProjectStore's
@@ -128,10 +134,10 @@ watch(
 );
 
 const collectionType = computed(() => {
-  if (user.value && user.value.sub === data.value?.ssoUserId) {
+  if (user.value && data.value?.isOwner) {
     return CollectionTypeEnum.MY_COLLECTIONS;
   }
-  return data.value?.ssoUserId ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
+  return data.value?.isCommunity ? CollectionTypeEnum.COMMUNITY : CollectionTypeEnum.CURATED;
 });
 
 // Only LF Foundation (curated) collections show the in-depth aggregate tabs; Community and
@@ -231,8 +237,9 @@ watch(
   },
 );
 
+// Only the owner can edit, and the owner-only PUT response carries no ownership flags.
 const handleCollectionUpdated = (collection: Collection) => {
-  queryClient.setQueryData(queryKey.value, collection);
+  queryClient.setQueryData(queryKey.value, { ...collection, isCommunity: true, isOwner: true });
 };
 
 const title = computed(() => `${data.value?.name || 'Collection'} – Open Source Project Collection | LFX Insights`);

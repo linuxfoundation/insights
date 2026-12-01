@@ -410,7 +410,7 @@ Cost reminder: Datadog bills custom metrics per unique tag-combination per metri
 - Keys issued by LFX Self-Serve App (`app.lfx.dev/settings`); Insights stores no keys. (ADR-0015)
 - Tinybird errors: serve the cached Redis response if one exists within its normal TTL; if the cache is empty or expired, 503 with `code: upstream_unavailable`. (see CONTEXT.md conventions)
 - Collections: read-only in v1, both metadata and analytics exposed.
-- Slug validation: pass-through (unknown slugs return empty data, not 404).
+- Slug validation: pass-through for projects (unknown slugs return empty data). Collection slugs, in collection routes and the leaderboard `collectionSlug` filter, answer 404 when unknown or private.
 - Repo-level filtering (`repos` param) exposed as-is across all endpoints.
 - Integration test per endpoint required before promotion to `/v1`.
 - Local dev uses real credentials via `.env` + Docker Redis.
