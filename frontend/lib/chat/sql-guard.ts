@@ -17,8 +17,10 @@ export const COPILOT_SQL_ROW_LIMIT = 1000;
 export const COPILOT_SQL_MAX_EXECUTION_SECONDS = 30;
 
 const FORBIDDEN_KEYWORDS =
-  /\b(INSERT|ALTER|CREATE|DROP|TRUNCATE|DELETE|UPDATE|RENAME|ATTACH|DETACH|OPTIMIZE|SYSTEM|GRANT|REVOKE|KILL|SETTINGS|FORMAT|INTO|OUTFILE)\b/i;
-const FORBIDDEN_FUNCTIONS = /\b(dictGet\w*|dictHas|joinGet\w*)\s*\(/i;
+  /\b(INSERT|ALTER|CREATE|DROP|TRUNCATE|DELETE|UPDATE|RENAME|ATTACH|DETACH|OPTIMIZE|SYSTEM|GRANT|REVOKE|KILL|SETTINGS|FORMAT|INTO|OUTFILE|UNION|INTERSECT)\b(?!\s*\()/i;
+const FORBIDDEN_FUNCTIONS = /\b(dictGet\w*|dictHas|joinGet\w*|file)\s*\(/i;
+// Operator and function forms of IN, which can take a table name as an argument.
+const IN_CALL = /\b(?:global)?(?:not)?(?:null)?in\s*\(/gi;
 // FROM inside these functions is part of the call syntax, not a table reference.
 const FROM_SYNTAX_FUNCTIONS = new Set(['EXTRACT', 'TRIM', 'SUBSTRING', 'POSITION', 'OVERLAY']);
 const FROM_CLAUSE_END =
@@ -31,9 +33,51 @@ const reject = (reason: string): never => {
   throw new CopilotSqlRejectedError(`Query rejected: ${reason}`);
 };
 
-// Blank out string literal contents so keywords inside strings are ignored, keeping offsets.
-const maskStrings = (sql: string): string =>
-  sql.replace(/'(?:[^'\\]|\\.|'')*'/g, (literal) => `'${' '.repeat(literal.length - 2)}'`);
+const STRING_LITERAL = /'(?:[^'\\]|\\.|'')*'/y;
+
+// Drops -- and /* */ comments outside string literals.
+const stripComments = (sql: string): string => {
+  let out = '';
+  for (let i = 0; i < sql.length;) {
+    STRING_LITERAL.lastIndex = i;
+    const literal = sql[i] === "'" ? STRING_LITERAL.exec(sql) : null;
+    if (literal) {
+      out += literal[0];
+      i += literal[0].length;
+    } else if (sql.startsWith('--', i)) {
+      const eol = sql.indexOf('\n', i);
+      i = eol === -1 ? sql.length : eol;
+    } else if (sql.startsWith('/*', i)) {
+      const close = sql.indexOf('*/', i + 2);
+      i = close === -1 ? sql.length : close + 2;
+      out += ' ';
+    } else {
+      out += sql[i++];
+    }
+  }
+  return out;
+};
+
+// Blank out string literals and "quoted" identifiers in one pass so their text is ignored, keeping offsets.
+const maskStrings = (sql: string): string => {
+  let out = '';
+  for (let i = 0; i < sql.length;) {
+    STRING_LITERAL.lastIndex = i;
+    const literal = sql[i] === "'" ? STRING_LITERAL.exec(sql) : null;
+    const close = sql[i] === '"' ? sql.indexOf('"', i + 1) : -1;
+    if (literal) {
+      out += `'${' '.repeat(literal[0].length - 2)}'`;
+      i += literal[0].length;
+    } else if (close !== -1) {
+      // A placeholder name is never an allowed table, so quoted names can't reach a table.
+      out += `_${'q'.repeat(close - i - 1)}_`;
+      i = close + 1;
+    } else {
+      out += sql[i++];
+    }
+  }
+  return out;
+};
 
 const depthAt = (sql: string, index: number): number => {
   let depth = 0;
@@ -68,6 +112,22 @@ const closingParenIndex = (sql: string, openIndex: number): number => {
   return sql.length;
 };
 
+const splitTopLevel = (sql: string): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let i = 0; i < sql.length; i++) {
+    if (sql[i] === '(') depth++;
+    else if (sql[i] === ')') depth--;
+    else if (sql[i] === ',' && depth === 0) {
+      parts.push(sql.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(sql.slice(start));
+  return parts;
+};
+
 const hasCommaJoin = (sql: string, fromEnd: number): boolean => {
   const startDepth = depthAt(sql, fromEnd);
   let depth = startDepth;
@@ -94,23 +154,49 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
     reject('no project segment to scope the query to');
   }
 
-  const query = sql.trim().replace(/;\s*$/, '');
+  const query = stripComments(sql).trim().replace(/;\s*$/, '');
   const masked = maskStrings(query);
 
   if (!/^(SELECT|WITH)\b/i.test(masked)) reject('only SELECT queries are allowed');
-  if (/[;`"]|--|\/\*|#/.test(masked)) {
-    reject('multiple statements, comments and quoted identifiers are not allowed');
+  if (/[;`"$#]/.test(masked) || /\b_q*_\s*\(/.test(masked)) {
+    reject('multiple statements, backticks, quoted function names and $ or # are not allowed');
   }
   const keyword = masked.match(FORBIDDEN_KEYWORDS);
   if (keyword) reject(`${keyword[1]!.toUpperCase()} is not allowed`);
+  if (/\bEXCEPT\s*\(?\s*SELECT\b/i.test(masked)) reject('EXCEPT is not allowed');
   const fn = masked.match(FORBIDDEN_FUNCTIONS);
   if (fn) reject(`${fn[1]} is not allowed`);
+  if (/\(\s*WITH\b/i.test(masked)) reject('WITH is only allowed at the start of the query');
+  if (/\bARRAY\s+JOIN\b/i.test(masked)) reject('ARRAY JOIN is not allowed, use arrayJoin()');
+  if (/\b(?:FROM|JOIN)\s*\(\s*[A-Za-z_][\w.]*\s*\)/i.test(masked)) {
+    reject('parenthesized table names are not allowed');
+  }
 
-  // A CTE name only refers to the CTE after its definition closes; inside it, the name is the table.
+  // CTE names come only from the leading WITH clause and are visible after their definition.
   const cteDefinitionEnds = new Map<string, number>();
-  for (const m of masked.matchAll(/(?:\bWITH|,)\s*([A-Za-z_]\w*)\s+AS\s*\(/gi)) {
-    if (!cteDefinitionEnds.has(m[1]!)) {
-      cteDefinitionEnds.set(m[1]!, closingParenIndex(masked, m.index! + m[0].length - 1));
+  if (/^WITH\b/i.test(masked)) {
+    let pos = 4;
+    for (;;) {
+      const cte = /^\s*([A-Za-z_]\w*)\s+AS\s*\(/i.exec(masked.slice(pos));
+      let segmentEnd: number;
+      if (cte) {
+        const close = closingParenIndex(masked, pos + cte[0].length - 1);
+        if (!cteDefinitionEnds.has(cte[1]!)) cteDefinitionEnds.set(cte[1]!, close);
+        segmentEnd = close + 1;
+      } else {
+        segmentEnd = pos;
+      }
+      // Skip to the next depth-0 comma, or stop at the main SELECT.
+      let depth = 0;
+      let i = segmentEnd;
+      for (; i < masked.length; i++) {
+        const ch = masked[i];
+        if (ch === '(') depth++;
+        else if (ch === ')') depth--;
+        else if (depth === 0 && (ch === ',' || /^\bSELECT\b/i.test(masked.slice(i)))) break;
+      }
+      if (masked[i] !== ',') break;
+      pos = i + 1;
     }
   }
   const isCteReference = (name: string, index: number) =>
@@ -118,6 +204,17 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
 
   for (const m of masked.matchAll(/\bIN\s+([A-Za-z_]\w*)\b(?!\s*\()/gi)) {
     if (!isCteReference(m[1]!, m.index!)) reject(`IN ${m[1]} is not allowed`);
+  }
+  for (const m of masked.matchAll(IN_CALL)) {
+    const open = m.index! + m[0].length - 1;
+    const args = masked.slice(open + 1, closingParenIndex(masked, open));
+    if (/^\s*(SELECT|WITH)\b/i.test(args)) continue;
+    for (const arg of splitTopLevel(args)) {
+      const name = arg.trim();
+      if (/^[A-Za-z_][\w.]*$/.test(name) && !isCteReference(name, m.index!)) {
+        reject(`IN with ${name} is not allowed, list values or use a subquery`);
+      }
+    }
   }
 
   const isFunctionSyntaxFrom = (index: number) =>
@@ -138,7 +235,6 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
     const end = start + name!.length;
 
     if (clause!.toUpperCase() === 'FROM' && isFunctionSyntaxFrom(m.index!)) continue;
-    if (/\bARRAY\s*$/i.test(masked.slice(0, m.index!))) continue;
     if (call) reject(`table function ${name} is not allowed`);
     if (isCteReference(name!, start)) continue;
 

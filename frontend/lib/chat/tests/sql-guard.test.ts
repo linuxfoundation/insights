@@ -47,6 +47,15 @@ describe('buildScopedCopilotSql', () => {
     expect(out).toContain('LEFT JOIN activityTypes t');
   });
 
+  it('strips comments and accepts format(), quoted aliases and IN lists', () => {
+    const out = scoped(
+      '-- top contributors\nSELECT format(\'{} {}\', type, platform) AS "Label", count() AS "Total" ' +
+        "FROM activityRelations_data_copilot /* scoped */ WHERE type IN ('a', 'b') AND platform NOT IN ('x') GROUP BY \"Label\"",
+    );
+    expect(out).not.toContain('--');
+    expect(out).toContain(`FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter})`);
+  });
+
   it('ignores SQL keywords inside string literals', () => {
     expect(() =>
       scoped(
@@ -74,8 +83,36 @@ describe('buildScopedCopilotSql', () => {
     ['a table function', "SELECT * FROM url('https://example.com', CSV)"],
     ['a dictionary lookup', "SELECT dictGet('d', 'x', 1) FROM activityTypes"],
     ['a second statement', 'SELECT 1 FROM activityTypes; SELECT 2'],
-    ['a comment', 'SELECT 1 FROM activityTypes -- x'],
+    [
+      'a CTE defined in a nested scope',
+      'SELECT (WITH members_sorted AS (SELECT 1) SELECT 1) AS z, * FROM members_sorted',
+    ],
+    [
+      'a nested CTE that would unscope a project table',
+      'SELECT (WITH issues_analyzed AS (SELECT 1) SELECT 1) AS z, * FROM issues_analyzed',
+    ],
+    [
+      'a WINDOW name used as a table',
+      'SELECT * FROM (SELECT count() OVER w FROM activityTypes WINDOW w AS (ORDER BY 1), members_sorted AS (ORDER BY 1)) x JOIN members_sorted ON 1',
+    ],
+    ['a UNION', 'WITH m AS (SELECT 1) SELECT * FROM m UNION ALL SELECT * FROM members_sorted'],
+    ['a heredoc string', "SELECT $$'$$ AS x FROM members_sorted WHERE 'a'='a'"],
+    ['a quote inside a quoted alias', `SELECT 1 AS "'" FROM members_sorted WHERE 'a'='a'`],
+    [
+      'IN with a parenthesized table',
+      'SELECT * FROM issues_analyzed WHERE (1, 2) IN (members_sorted)',
+    ],
+    ['the in() function with a table', 'SELECT * FROM issues_analyzed WHERE in(1, members_sorted)'],
+    ['globalIn with a table', 'SELECT * FROM activityTypes WHERE globalIn(1, issues_analyzed)'],
+    [
+      'an alias named array before a JOIN',
+      'SELECT * FROM activityTypes AS array JOIN members_sorted ON 1',
+    ],
+    ['a parenthesized table name', 'SELECT * FROM (members_sorted)'],
+    ['the file function', "SELECT file('x') FROM activityTypes"],
     ['a quoted identifier', 'SELECT * FROM "members_sorted"'],
+    ['a quoted qualified table', 'SELECT * FROM "system"."tables"'],
+    ['a quoted function call', `SELECT "file"('x') FROM activityTypes`],
     ['a write statement', 'INSERT INTO activityTypes SELECT * FROM activityTypes'],
     ['a SETTINGS override', 'SELECT * FROM activityTypes SETTINGS max_execution_time = 999'],
     ['a FORMAT clause', 'SELECT * FROM activityTypes FORMAT CSV'],
