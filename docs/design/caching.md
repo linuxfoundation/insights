@@ -111,8 +111,8 @@ flowchart LR
   redis[("Redis")]
 
   cd -->|"all but auth keys"| redis
-  manual -->|"FLUSHALL"| redis
-  full -->|"FLUSHALL"| redis
+  manual -->|"all but auth keys"| redis
+  full -->|"all but auth keys"| redis
   partial -->|"one project, collection or leaderboards"| redis
   apideploy -->|"new key prefix"| redis
 ```

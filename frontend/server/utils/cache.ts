@@ -15,8 +15,11 @@ export async function invalidateRouteCache(keywords: string[]) {
   try {
     const keys = await storage.getKeys();
 
-    const keysToRemove = keys.filter((key) =>
-      keywords.some((keyword) => key.toLowerCase().includes(keyword.toLowerCase())),
+    // auth:* keys are session revocations, never cache.
+    const keysToRemove = keys.filter(
+      (key) =>
+        !key.startsWith('auth:') &&
+        keywords.some((keyword) => key.toLowerCase().includes(keyword.toLowerCase())),
     );
 
     if (keysToRemove.length > 0) {

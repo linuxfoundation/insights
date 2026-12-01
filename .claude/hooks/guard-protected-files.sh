@@ -102,7 +102,7 @@ esac
 # ── Data Deletion ──────────────────────────────────────────────
 case "$FILE_PATH" in
   .github/workflows/production-cache-flush.yaml)
-    warn "Production cache flush — runs FLUSHALL on production Redis." ;;
+    warn "Production cache flush — deletes every production Redis key except auth:* revocations." ;;
   .github/workflows/production-cache-flush-partial.yaml)
     warn "Production cache flush — deletes production Redis keys for a project, collection or leaderboard." ;;
 esac

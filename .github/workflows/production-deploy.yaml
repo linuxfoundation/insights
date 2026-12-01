@@ -136,12 +136,6 @@ jobs:
             -n insights
           kubectl rollout status deployment/${{ steps.config.outputs.k8s_deployment }} -n insights --timeout=300s
 
-      - name: Flush Redis cache
+      - name: Clear the Redis page cache
         if: inputs.service == 'frontend'
-        run: |
-          REDIS_URL=$(kubectl get configmap insights-config-map -n insights -o jsonpath="{.data.NUXT_REDIS_URL}")
-          PASSWORD=$(echo "$REDIS_URL" | sed -n 's|.*://:\([^@]*\)@.*|\1|p')
-          echo "::add-mask::$PASSWORD"
-          REDIS_POD=$(kubectl get pod -n insights -l app=redis -o jsonpath='{.items[0].metadata.name}')
-          kubectl exec -i "$REDIS_POD" -n insights -- \
-            redis-cli -h redis-svc -a "$PASSWORD" FLUSHALL
+        uses: ./.github/actions/clear-redis-page-cache
