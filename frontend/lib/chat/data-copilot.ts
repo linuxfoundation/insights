@@ -727,6 +727,7 @@ export class DataCopilot {
     currentQuestion: string,
     conversationId: string | undefined,
     insightsDbPool: Pool,
+    userEmail: string,
   ): Promise<{ messages: ChatMessage[]; previousWasClarification: boolean }> {
     const chatRepo = new ChatRepository(insightsDbPool);
 
@@ -738,7 +739,10 @@ export class DataCopilot {
       };
     }
 
-    const previousChatResponses = await chatRepo.getChatResponsesByConversation(conversationId);
+    const previousChatResponses = await chatRepo.getChatResponsesByConversation(
+      conversationId,
+      userEmail,
+    );
 
     if (previousChatResponses.length === 0) {
       // No previous responses in this conversation
@@ -821,6 +825,7 @@ export class DataCopilot {
       currentQuestion,
       conversationId,
       insightsDbPool,
+      userEmail,
     );
 
     // Create initial chat response early to get ID for tracking agent steps

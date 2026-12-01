@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { isError } from 'h3';
 import type { Pool } from 'pg';
 
 import { ChatRepository } from '../../../repo/chat.repo';
@@ -36,7 +37,11 @@ export default defineEventHandler(async (event): Promise<IFeedbackRequestRespons
     }
 
     const chatRepo = new ChatRepository(insightsDbPool);
-    const updated = await chatRepo.updateChatFeedback(chatResponseId, feedback);
+    const updated = await chatRepo.updateChatFeedback(
+      chatResponseId,
+      feedback,
+      event.context.user.email,
+    );
 
     if (!updated) {
       throw createError({ statusCode: 404, statusMessage: 'Chat response not found' });
@@ -47,6 +52,7 @@ export default defineEventHandler(async (event): Promise<IFeedbackRequestRespons
       message: 'Feedback updated successfully',
     };
   } catch (error) {
+    if (isError(error)) throw error;
     console.error('Error updating chat feedback:', error);
     throw createError({
       statusCode: 500,

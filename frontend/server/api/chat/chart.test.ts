@@ -9,6 +9,7 @@ const mockEnforceChatQuota = vi.fn();
 const mockExecutePipeInstructions = vi.fn();
 const mockGetBucketIdForProject = vi.fn();
 const mockGenerateChartConfig = vi.fn();
+const mockAssertConversationOwner = vi.fn();
 
 vi.mock('../../../lib/chat/instructions', () => ({
   executePipeInstructions: (...args: unknown[]) => mockExecutePipeInstructions(...args),
@@ -28,6 +29,10 @@ vi.mock('../../utils/request-body', () => ({
 
 vi.mock('../../utils/chat-quota', () => ({
   enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
+}));
+
+vi.mock('../../utils/chat-conversation', () => ({
+  assertConversationOwner: (...args: unknown[]) => mockAssertConversationOwner(...args),
 }));
 
 vi.mock('../../repo/chat.repo', () => ({
@@ -50,7 +55,7 @@ beforeAll(async () => {
   handler = (await import('./chart')).default as unknown as Handler;
 });
 
-const event = { context: {} } as unknown as H3Event;
+const event = { context: { user: { email: 'me@example.com' } } } as unknown as H3Event;
 
 const pipeInstructions = {
   pipes: [{ id: 'p1', name: 'activities_count', inputs: { project: 'k8s' } }],
@@ -102,6 +107,23 @@ describe('POST /api/chat/chart', () => {
     expect(mockGenerateChartConfig).toHaveBeenCalledWith(results, 'chart this', undefined);
     expect(res).toMatchObject({ success: true, isModification: false });
     expect(mockExecutePipeInstructions).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for another user's conversation without generating a chart", async () => {
+    mockReadBody.mockResolvedValue({
+      results: [{ Count: 3 }],
+      userQuery: 'chart this',
+      conversationId: '6f1c2a0e-3b7d-4c55-9f0a-2d8e4b1c9a77',
+    });
+    mockAssertConversationOwner.mockRejectedValueOnce(createError({ statusCode: 404 }));
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockAssertConversationOwner).toHaveBeenCalledWith(
+      undefined,
+      'me@example.com',
+      '6f1c2a0e-3b7d-4c55-9f0a-2d8e4b1c9a77',
+    );
+    expect(mockGenerateChartConfig).not.toHaveBeenCalled();
   });
 
   it('returns 400 when the user query is missing', async () => {
