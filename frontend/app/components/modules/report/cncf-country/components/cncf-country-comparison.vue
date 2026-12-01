@@ -87,6 +87,7 @@ import { computed, ref } from 'vue';
 import { formatNumber, formatNumberShort } from '~/components/shared/utils/formatter';
 import LfxChart from '~/components/uikit/chart/chart.vue';
 import { getLineAreaChartConfig } from '~/components/uikit/chart/configs/line.area.chart';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import type { ChartData, ChartSeries } from '~/components/uikit/chart/types/ChartTypes';
 import LfxTabs from '~/components/uikit/tabs/tabs.vue';
 import { lfxColors } from '~/config/styles/colors';
@@ -235,7 +236,7 @@ const chartConfig = computed(() => {
           (p) => `<div style="display: flex; justify-content: space-between; gap: 16px; min-width: 180px;
             font-size: 12px; color: ${lfxColors.neutral[900]};">
             <span><span style="display: inline-block; width: 8px; height: 8px; border-radius: 100%;
-              margin-right: 4px; background-color: ${chartSeries.value[p.seriesIndex]?.color};"></span>${p.seriesName}</span>
+              margin-right: 4px; background-color: ${chartSeries.value[p.seriesIndex]?.color};"></span>${escapeHtml(p.seriesName)}</span>
             <span style="font-weight: 500;">${formatShare(p.value)}</span>
           </div>`,
         )

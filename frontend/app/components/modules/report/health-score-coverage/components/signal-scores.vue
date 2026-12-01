@@ -62,6 +62,7 @@ import { computed, onServerPrefetch } from 'vue';
 
 import LfxCard from '~/components/uikit/card/card.vue';
 import LfxChart from '~/components/uikit/chart/chart.vue';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import LfxSkeleton from '~/components/uikit/skeleton/skeleton.vue';
 import { lfxColors } from '~/config/styles/colors';
 import { SIGNAL_SCORE_PERCENTILES } from '~~/types/report/health-score-coverage-signal-scores.types';
@@ -220,7 +221,7 @@ const chartConfig = computed<ECOption>(() => {
         const percentile = SIGNAL_SCORE_PERCENTILES[columnIndex];
         if (!signal || percentile === undefined) return '';
         const columnLabel = percentile === 100 ? 'Highest scoring repositories' : `${percentile}th percentile`;
-        return `${rowLabel(signal)}<br/>${columnLabel}: ${percent}%`;
+        return `${escapeHtml(rowLabel(signal))}<br/>${columnLabel}: ${percent}%`;
       },
     },
     series: [

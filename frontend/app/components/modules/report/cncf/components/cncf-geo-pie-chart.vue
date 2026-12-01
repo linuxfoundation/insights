@@ -21,6 +21,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
 import { getCountryColor } from '~/components/modules/report/cncf/config/country-colors';
 import { formatNumber } from '~/components/shared/utils/formatter';
 import LfxChart from '~/components/uikit/chart/chart.vue';
+import { escapeHtml } from '~/components/uikit/chart/helpers/escape-html';
 import { lfxColors } from '~/config/styles/colors';
 import type { GeoDistributionDataPoint } from '~~/types/report/cncf.types';
 
@@ -54,7 +55,7 @@ const chartConfig = computed<ECOption>(() => ({
           <span style="font-weight: 400; font-size: 12px; margin-right: 10px;">
             <span style="background-color: ${params.color}; display: inline-block;
               border-radius: 100%; height: 8px; width: 8px; margin-right: 4px;"></span>
-            ${params.name}
+            ${escapeHtml(params.name)}
           </span>
           <span style="font-weight: 500; font-size: 12px;">
             ${formatNumber(params.value)} (${params.percent}%)
