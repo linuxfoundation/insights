@@ -35,6 +35,11 @@ describe('collections sitemap source', () => {
     expect(sql).toContain('"isPrivate" = false');
   });
 
+  it('turns off the sitemap module cache, which visibility changes cannot clear', async () => {
+    const { default: config } = await import('~~/setup/sitemap');
+    expect(config.sitemap.cacheMaxAgeSeconds).toBe(0);
+  });
+
   it('answers 503 when the collections database is off', async () => {
     mockRuntimeConfig.mockReturnValue({ cmDbEnabled: false });
     await expect(handler()).rejects.toMatchObject({ statusCode: 503 });
