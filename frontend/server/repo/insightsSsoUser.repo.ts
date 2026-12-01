@@ -67,14 +67,4 @@ export class InsightsSsoUserRepository {
     const result = await this.pool.query(query, [id]);
     return result.rows.length > 0 ? result.rows[0] : null;
   }
-
-  async findByUsername(username: string): Promise<InsightsSsoUser | null> {
-    const query = `
-      SELECT * FROM "insightsSsoUsers"
-      WHERE username = $1
-    `;
-
-    const result = await this.pool.query(query, [username]);
-    return result.rows.length > 0 ? result.rows[0] : null;
-  }
 }

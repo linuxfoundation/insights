@@ -3,8 +3,6 @@
 import type { Pool } from 'pg';
 
 import { CollectionLikeRepository } from '~~/server/repo/collectionLike.repo';
-import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
-import { getAuthUsername } from '~~/server/utils/common';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
 /**
@@ -40,17 +38,8 @@ export default defineEventHandler(async (event): Promise<{ success: boolean } | 
   }
 
   try {
-    const username = getAuthUsername(user.sub);
-
-    const ssoUserRepo = new InsightsSsoUserRepository(cmDbPool);
-    const ssoUser = await ssoUserRepo.findByUsername(username);
-
-    if (!ssoUser) {
-      return { success: true };
-    }
-
     const repo = new CollectionLikeRepository(cmDbPool);
-    await repo.unlike(body.collectionId.trim(), ssoUser.id);
+    await repo.unlike(body.collectionId.trim(), user.sub);
 
     return { success: true };
   } catch (error: unknown) {
