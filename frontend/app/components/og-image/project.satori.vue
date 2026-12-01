@@ -183,7 +183,7 @@ SPDX-License-Identifier: MIT
 import { computed } from 'vue';
 
 import badgeConfigs, { getBadgeTierFromPercentile } from '~/components/modules/badges/config/badge.config';
-import { toImageProxySrc } from '~/components/shared/utils/url';
+import { fetchOgImageLogo } from '~/components/shared/utils/og-image-logo';
 import type { Leaderboard } from '~~/types/leaderboard/leaderboard';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -204,8 +204,6 @@ const props = withDefaults(
   },
 );
 
-const projectLogoSrc = computed(() => toImageProxySrc(props.projectLogo));
-
 const emptyLeaderboard: Pagination<Leaderboard> = { data: [], page: 0, pageSize: 20, total: 0 };
 
 // Only fetch leaderboard data when a badge is actually requested.
@@ -225,6 +223,8 @@ const { data: leaderboardData } = await useAsyncData(
   },
   { default: () => emptyLeaderboard },
 );
+
+const projectLogoSrc = await fetchOgImageLogo(props.projectLogo);
 
 // Find the specific leaderboard entry for this badge
 const leaderboardEntry = computed(() => {

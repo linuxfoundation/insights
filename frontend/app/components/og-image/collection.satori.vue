@@ -212,7 +212,7 @@ SPDX-License-Identifier: MIT
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { toImageProxySrc } from '~/components/shared/utils/url';
+import { fetchOgImageLogo } from '~/components/shared/utils/og-image-logo';
 import type { Collection } from '~~/types/collection';
 
 const props = withDefaults(
@@ -243,7 +243,7 @@ const stripEmojis = (text: string): string => {
 };
 
 const isCommunity = computed(() => !!collection.value?.isCommunity);
-const collectionLogo = computed(() => toImageProxySrc(collection.value?.logoUrl));
+const collectionLogo = await fetchOgImageLogo(collection.value?.logoUrl);
 
 const safeName = computed(() => stripEmojis(collection.value?.name || ''));
 
@@ -254,14 +254,10 @@ const safeDescription = computed(() => {
   return desc.substring(0, maxLength).trim() + '...';
 });
 
-const projectLogos = computed(() => {
-  if (!collection.value?.featuredProjects) return [];
-  return collection.value.featuredProjects
-    .slice(0, 5)
-    .map((p) => toImageProxySrc(p.logo))
-    .filter(Boolean);
-});
+const projectLogos = (
+  await Promise.all((collection.value?.featuredProjects ?? []).slice(0, 5).map((p) => fetchOgImageLogo(p.logo)))
+).filter(Boolean);
 
 // Reversed so first logo renders last in DOM (appears on top in SVG stacking order)
-const reversedProjectLogos = computed(() => [...projectLogos.value].reverse());
+const reversedProjectLogos = [...projectLogos].reverse();
 </script>
