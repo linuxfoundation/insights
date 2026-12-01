@@ -10,7 +10,6 @@ export interface LeaderboardBase {
   leaderboardType: string;
   value: number;
   previousPeriodValue: number;
-  collectionsSlugs: string[];
   githubHandleArray?: string[];
   status: string;
   totalCount: number;
@@ -21,4 +20,5 @@ export interface Leaderboard extends LeaderboardBase {
 }
 export interface LeaderboardTinybird extends LeaderboardBase {
   isLF: number;
+  collectionsSlugs: string[];
 }

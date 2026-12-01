@@ -8,6 +8,7 @@ import {
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import { checkGuardrails } from '~~/server/utils/guardrail';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
@@ -124,13 +125,19 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
       username,
     });
 
-    return await repo.update(id, ssoUser.id, {
+    const updated = await repo.update(id, ssoUser.id, {
       name: body.name?.trim(),
       description: body.description?.trim(),
       isPrivate: body.isPrivate,
       projects: body.projects,
       repositoryUrls: body.repositoryUrls,
     });
+
+    if (body.isPrivate === true && !existing.isPrivate) {
+      await invalidateCollectionFilteredCaches();
+    }
+
+    return updated;
   } catch (error: unknown) {
     if (error && typeof error === 'object' && 'statusCode' in error) {
       throw error;
