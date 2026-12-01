@@ -21,6 +21,9 @@ const FORBIDDEN_KEYWORDS =
 // Dictionary lookups and table functions read data outside the allowed tables wherever they appear.
 const FORBIDDEN_FUNCTIONS =
   /\b(dictGet\w*|dictHas|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop)\s*\(/i;
+// Scalar helpers the model uses inside IN lists, e.g. IN (toYear(today()), toYear(today()) - 1).
+const IN_LIST_FUNCTIONS =
+  /^(to[A-Z]\w*|today|yesterday|now|now64|lower|upper|concat|trim\w*|substring\w*|replace\w*|date\w*|add[A-Z]\w*|subtract[A-Z]\w*|if|coalesce|round|floor|ceil|abs|length)$/;
 // Operator and function forms of IN, which can take a table name as an argument.
 const IN_CALL = /\b(?:global)?(?:not)?(?:null)?in\s*\(/gi;
 // FROM inside these functions is part of the call syntax, not a table reference.
@@ -222,9 +225,14 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
     const args = masked.slice(open + 1, closingParenIndex(masked, open));
     if (/^\s*(SELECT|WITH)\b/i.test(args)) continue;
     for (const arg of splitTopLevel(args)) {
-      const name = arg.trim();
-      if (/^[A-Za-z_]\w*\s*\(/.test(name)) {
-        reject('IN with a function call is not allowed, list values or use a subquery');
+      let name = arg.trim();
+      while (name.startsWith('(') && closingParenIndex(name, 0) === name.length - 1) {
+        name = name.slice(1, -1).trim();
+      }
+      if (/^(SELECT|WITH)\b/i.test(name)) continue;
+      const call = /^([A-Za-z_]\w*)\s*\(/.exec(name);
+      if (call && !IN_LIST_FUNCTIONS.test(call[1]!)) {
+        reject(`IN with ${call[1]}() is not allowed, list values or use a subquery`);
       }
       if (/^[A-Za-z_][\w.]*$/.test(name) && !isCteReference(name, m.index!)) {
         reject(`IN with ${name} is not allowed, list values or use a subquery`);

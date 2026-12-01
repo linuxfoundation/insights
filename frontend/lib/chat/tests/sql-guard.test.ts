@@ -56,6 +56,14 @@ describe('buildScopedCopilotSql', () => {
     expect(out).toContain(`FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter})`);
   });
 
+  it('accepts scalar helpers and subqueries inside IN lists', () => {
+    const out = scoped(
+      'SELECT count() FROM issues_analyzed WHERE toYear(openedAt) IN (toYear(today()), toYear(today()) - 1) ' +
+        'AND id IN ((SELECT id FROM issues_analyzed))',
+    );
+    expect(out.match(/WHERE segmentId = /g)).toHaveLength(2);
+  });
+
   it('reads a backslash-escaped line break as part of the string', () => {
     const out = scoped("SELECT 'x\\\n' AS a FROM issues_analyzed WHERE 'q' = 'q'");
     expect(out).toContain(`FROM (SELECT * FROM issues_analyzed ${segmentFilter})`);
@@ -144,6 +152,18 @@ describe('buildScopedCopilotSql', () => {
     ],
     ['unbalanced parentheses', 'SELECT (1 FROM activityTypes'],
     ['an unterminated string', "SELECT 'x FROM members_sorted"],
+    [
+      'a doubly parenthesized table after IN',
+      'SELECT * FROM issues_analyzed WHERE id IN ((members_sorted))',
+    ],
+    [
+      'a parenthesized table inside in()',
+      'SELECT * FROM activityTypes WHERE in(1, (members_sorted))',
+    ],
+    [
+      'an unknown function inside an IN list',
+      'SELECT * FROM activityTypes WHERE 1 IN (someTable(1))',
+    ],
     ['a table function after IN', "SELECT 1 FROM activityTypes WHERE 1 IN remote('host', db, tbl)"],
     [
       'a table function inside in()',
