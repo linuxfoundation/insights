@@ -214,10 +214,10 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
   const isCteReference = (name: string, index: number) =>
     index > (cteDefinitionEnds.get(name) ?? Infinity);
 
-  for (const m of masked.matchAll(/\bIN\s+([A-Za-z_]\w*)\b(?!\s*\()/gi)) {
+  for (const m of masked.matchAll(/\bIN\s+([A-Za-z_][\w.]*)(?![\w.]|\s*\()/gi)) {
     if (!isCteReference(m[1]!, m.index!)) reject(`IN ${m[1]} is not allowed`);
   }
-  if (/\bIN\s+[A-Za-z_]\w*\s*\(/i.test(masked)) {
+  if (/\bIN\s+[A-Za-z_][\w.]*\s*\(/i.test(masked)) {
     reject('IN with a function call is not allowed, list values or use a subquery');
   }
   for (const m of masked.matchAll(IN_CALL)) {

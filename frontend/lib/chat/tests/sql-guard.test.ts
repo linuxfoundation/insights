@@ -153,6 +153,14 @@ describe('buildScopedCopilotSql', () => {
     ['unbalanced parentheses', 'SELECT (1 FROM activityTypes'],
     ['an unterminated string', "SELECT 'x FROM members_sorted"],
     [
+      'a triply parenthesized table after IN',
+      'SELECT * FROM activityTypes WHERE id IN (((issues_analyzed)))',
+    ],
+    [
+      'a dotted name after IN that starts with a CTE name',
+      'WITH db AS (SELECT 1 AS x) SELECT count() FROM issues_analyzed WHERE id IN db.members_sorted',
+    ],
+    [
       'a doubly parenthesized table after IN',
       'SELECT * FROM issues_analyzed WHERE id IN ((members_sorted))',
     ],
