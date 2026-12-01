@@ -25,8 +25,8 @@ async function incrementWindow(redis: RedisClientType, key: string): Promise<num
 }
 
 /**
- * Claims a trigger slot for the target and returns a release function to call when the
- * workflow does not start.
+ * Claims a trigger slot for the target and returns a release function that undoes the claim
+ * when the workflow does not start.
  */
 export async function claimWorkflowTriggerWith(
   redis: RedisClientType,
@@ -38,17 +38,39 @@ export async function claimWorkflowTriggerWith(
   if (!claimed) {
     throw tooMany('An update was requested recently. Please try again later.');
   }
+
+  const counted: string[] = [];
   const release = async () => {
-    await redis.del(targetKey);
+    try {
+      await Promise.all([redis.del(targetKey), ...counted.map((key) => redis.decr(key))]);
+    } catch (error) {
+      console.error('Failed to release workflow trigger claim:', error);
+    }
   };
 
-  if ((await incrementWindow(redis, `workflow-trigger:user:${userId}`)) > MAX_TRIGGERS_PER_USER) {
+  const limits: [string, number, string][] = [
+    [
+      `workflow-trigger:user:${userId}`,
+      MAX_TRIGGERS_PER_USER,
+      'You have requested too many updates. Please try again later.',
+    ],
+    [
+      'workflow-trigger:global',
+      MAX_TRIGGERS_GLOBAL,
+      'Too many updates are running. Please try again later.',
+    ],
+  ];
+  try {
+    for (const [key, max, message] of limits) {
+      const count = await incrementWindow(redis, key);
+      counted.push(key);
+      if (count > max) {
+        throw tooMany(message);
+      }
+    }
+  } catch (error) {
     await release();
-    throw tooMany('You have requested too many updates. Please try again later.');
-  }
-  if ((await incrementWindow(redis, 'workflow-trigger:global')) > MAX_TRIGGERS_GLOBAL) {
-    await release();
-    throw tooMany('Too many updates are running. Please try again later.');
+    throw error;
   }
   return release;
 }

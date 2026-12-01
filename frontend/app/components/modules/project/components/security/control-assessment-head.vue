@@ -113,14 +113,14 @@ const handleUpdateResultsClick = async () => {
     );
   } catch (error) {
     console.error('Failed to trigger security update:', error);
-    const { statusCode, statusMessage } = (error || {}) as {
+    const { statusCode, data } = (error || {}) as {
       statusCode?: number;
-      statusMessage?: string;
+      data?: { statusMessage?: string };
     };
     const isThrottled = statusCode === 429;
     showToast(
       isThrottled
-        ? statusMessage || 'An update was requested recently. Please try again later.'
+        ? data?.statusMessage || 'An update was requested recently. Please try again later.'
         : 'An error occurred while triggering the update',
       ToastTypesEnum.negative,
       'circle-exclamation',

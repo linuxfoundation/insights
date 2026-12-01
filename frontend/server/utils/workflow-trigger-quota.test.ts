@@ -46,6 +46,11 @@ function createRedisMock() {
       ttls.set(key, seconds);
       return 1;
     }),
+    decr: vi.fn(async (key: string) => {
+      const next = Number(store.get(key) ?? 0) - 1;
+      store.set(key, next);
+      return next;
+    }),
     del: vi.fn(async (key: string) => {
       ttls.delete(key);
       return store.delete(key) ? 1 : 0;
@@ -78,9 +83,11 @@ describe('claimWorkflowTriggerWith', () => {
     expect(store.get('workflow-trigger:user:user-2')).toBeUndefined();
   });
 
-  it('frees the target when the caller releases it', async () => {
+  it('frees the target and refunds both counters when the caller releases it', async () => {
     const release = await claimWorkflowTriggerWith(redis, 'user-1', 'repo-a');
     await release();
+    expect(store.get('workflow-trigger:user:user-1')).toBe(0);
+    expect(store.get('workflow-trigger:global')).toBe(0);
     await expect(claimWorkflowTriggerWith(redis, 'user-1', 'repo-a')).resolves.toBeTypeOf(
       'function',
     );
@@ -96,6 +103,12 @@ describe('claimWorkflowTriggerWith', () => {
     expect(store.has('workflow-trigger:target:repo-new')).toBe(false);
   });
 
+  it('releases the target when a counter update fails', async () => {
+    vi.mocked(redis.incr).mockRejectedValueOnce(new Error('READONLY'));
+    await expect(claimWorkflowTriggerWith(redis, 'user-1', 'repo-a')).rejects.toThrow('READONLY');
+    expect(store.has('workflow-trigger:target:repo-a')).toBe(false);
+  });
+
   it('caps triggers globally across users', async () => {
     store.set('workflow-trigger:global', MAX_TRIGGERS_GLOBAL);
     ttls.set('workflow-trigger:global', 100);
@@ -103,6 +116,7 @@ describe('claimWorkflowTriggerWith', () => {
       statusCode: 429,
     });
     expect(store.has('workflow-trigger:target:repo-z')).toBe(false);
+    expect(store.get('workflow-trigger:user:user-9')).toBe(0);
   });
 
   it('repairs a counter that lost its TTL', async () => {
