@@ -11,7 +11,7 @@ import { BaseAgent } from './base-agent';
 export class PipeAgent extends BaseAgent<PipeAgentInput, PipeOutput> {
   readonly name = 'Pipe';
   readonly outputSchema = pipeOutputSchema;
-  readonly temperature = 0;
+  readonly temperature = undefined;
   readonly maxSteps = 10;
 
   protected getModel(input: PipeAgentInput): any {

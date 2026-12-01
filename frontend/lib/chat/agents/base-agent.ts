@@ -12,7 +12,8 @@ import type { ChatMessage } from '../types';
 export abstract class BaseAgent<TInput, TOutput> {
   abstract readonly name: string;
   abstract readonly outputSchema: z.ZodType<TOutput>;
-  abstract readonly temperature: number;
+  // Undefined leaves sampling to the model; newer Bedrock models reject temperature.
+  abstract readonly temperature: number | undefined;
   abstract readonly maxSteps: number;
 
   protected getConversationHistory(messages: ChatMessage[]): string {
@@ -114,7 +115,7 @@ export abstract class BaseAgent<TInput, TOutput> {
         system: fullSystemPrompt,
         tools,
         stopWhen: isStepCount(this.maxSteps),
-        temperature: this.temperature,
+        ...(this.temperature !== undefined && { temperature: this.temperature }),
       };
 
       // Add any provider-specific options
