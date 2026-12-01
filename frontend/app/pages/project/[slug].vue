@@ -59,10 +59,10 @@ onServerPrefetch(async () => {
   // Watchers don't re-fire during SSR, so sync the store flag the client will hydrate with.
   isProjectLoading.value = isLoading.value;
   if (isError.value) {
-    // A throttled fetch says nothing about the project, so answer 503 instead of "not onboarded".
-    const throttled = (error.value as { statusCode?: number })?.statusCode === 429;
-    const statusCode = throttled ? 503 : 404;
-    const statusMessage = throttled ? 'Service temporarily unavailable' : error.value?.message || 'Project Not Found';
+    // Only a real 404 means "no such project"; throttling or a server error answers 503.
+    const notFound = (error.value as { statusCode?: number })?.statusCode === 404;
+    const statusCode = notFound ? 404 : 503;
+    const statusMessage = notFound ? error.value?.message || 'Project Not Found' : 'Service temporarily unavailable';
 
     if (import.meta.server) {
       throw createError({ statusCode, statusMessage });
