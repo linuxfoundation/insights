@@ -242,18 +242,23 @@ describe('GET /api/project healthBreakdown flag', () => {
     expect(mockFetchFromTinybird).not.toHaveBeenCalled();
   });
 
-  it('allows pageSize over 100 without the flag and 100 with it', async () => {
-    mockGetQuery.mockReturnValue({ pageSize: '101' });
-    await expect(handler({} as H3Event)).resolves.toMatchObject({ pageSize: 101 });
+  it('caps pageSize at 100 without the flag and allows 100 with it', async () => {
+    mockGetQuery.mockReturnValue({ pageSize: '2000000000' });
+    await expect(handler({} as H3Event)).resolves.toMatchObject({ pageSize: 100 });
     expect(mockFetchFromTinybird).toHaveBeenCalledWith(
       '/v0/pipes/projects_list.json',
-      expect.objectContaining({ pageSize: 101 }),
+      expect.objectContaining({ pageSize: 100 }),
     );
 
     mockFetchFromTinybird.mockClear();
     mockGetQuery.mockReturnValue({ healthBreakdown: 'true', pageSize: '100' });
     await expect(handler({} as H3Event)).resolves.toMatchObject({ pageSize: 100 });
     expect(calledPaths()).toContain('/v0/pipes/project_insights.json');
+  });
+
+  it('treats an invalid or negative page as the first page', async () => {
+    mockGetQuery.mockReturnValue({ page: '-3' });
+    await expect(handler({} as H3Event)).resolves.toMatchObject({ page: 0 });
   });
 
   it('keeps the healthScore flag unchanged, alone and together with healthBreakdown', async () => {
