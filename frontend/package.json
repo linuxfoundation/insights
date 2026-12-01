@@ -72,6 +72,7 @@
     "primevue": "^4.5.5",
     "satori": "^0.33.5",
     "slugify": "^1.6.9",
+    "unstorage": "1.17.6",
     "vitepress": "^1.6.4",
     "vue": "^3.5.42",
     "vue-router": "^5.3.1",

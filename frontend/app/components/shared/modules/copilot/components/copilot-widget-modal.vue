@@ -15,6 +15,7 @@ SPDX-License-Identifier: MIT
           :placeholder="`e.g. ${widgetConfig.copilot?.suggestions}`"
           class="w-full p-3 bg-neutral-100 rounded-lg text-sm resize-none focus:outline-none h-[75px]"
           rows="2"
+          maxlength="2000"
           style="word-break: break-word; white-space: pre-wrap"
           @keydown.enter="handleAskCopilot"
         />

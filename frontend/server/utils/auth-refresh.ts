@@ -7,7 +7,7 @@ import type { H3Event } from 'h3';
 import { getCookie, setCookie, deleteCookie } from 'h3';
 import jwt from 'jsonwebtoken';
 import { jwtDecode } from 'jwt-decode';
-import { discovery, refreshTokenGrant } from 'openid-client';
+import { discovery, refreshTokenGrant, tokenRevocation } from 'openid-client';
 
 import type { DecodedIdToken, DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
@@ -68,6 +68,32 @@ const readRefreshCookie = (value: string): RefreshSession => {
     // Legacy raw token.
   }
   return { rt: value };
+};
+
+// Revokes the Auth0 refresh token held in the cookie, so a copied cookie is dead at Auth0 too.
+export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
+  const refreshCookie = getCookie(event, 'insights_refresh_token');
+  if (!refreshCookie) {
+    return;
+  }
+
+  const config = useRuntimeConfig();
+  try {
+    // Short timeout: logout waits on this, and a slow Auth0 must not stall it.
+    const authConfig = await discovery(
+      new URL(`https://${config.public.auth0Domain.replace(/^https?:\/\//, '')}`),
+      config.public.auth0ClientId,
+      undefined,
+      undefined,
+      { timeout: 5 },
+    );
+    await tokenRevocation(authConfig, readRefreshCookie(refreshCookie).rt, {
+      token_type_hint: 'refresh_token',
+    });
+  } catch (error) {
+    // Name only: the message can echo the request body, which holds the token.
+    console.error('Refresh token revocation failed:', error instanceof Error ? error.name : error);
+  }
 };
 
 // Dedup concurrent refreshes for the same refresh token to avoid races against

@@ -76,3 +76,22 @@ export function parsePaginationQuery(
   const requested = toNonNegativeInteger(query?.pageSize) || options.defaultPageSize;
   return { page, pageSize: Math.min(requested, options.maxPageSize) };
 }
+
+/**
+ * Reads limit/offset from a request query the same way: invalid values (and a limit of 0)
+ * use the defaults, and limit is capped at maxLimit.
+ */
+export function parseLimitOffsetQuery(
+  query: Record<string, unknown> | undefined,
+  options: { defaultLimit: number; maxLimit: number },
+): { limit: number; offset: number } {
+  const offset = toNonNegativeInteger(query?.offset) ?? 0;
+  const requested = toNonNegativeInteger(query?.limit) || options.defaultLimit;
+  return { limit: Math.min(requested, options.maxLimit), offset };
+}
+
+/** A positive integer query value capped at max, or undefined when missing or invalid. */
+export function parseCappedInteger(value: unknown, max: number): number | undefined {
+  const parsed = toNonNegativeInteger(value);
+  return parsed ? Math.min(parsed, max) : undefined;
+}

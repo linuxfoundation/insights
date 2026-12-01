@@ -8,6 +8,7 @@ depends_on: [sys-insights, design-caching]
 used_by: []
 sources:
   - frontend/setup/caching.ts
+  - frontend/server/plugins/redis-storage.ts
   - frontend/setup/og-image.ts
   - frontend/app/plugins/vue-query.ts
   - frontend/server/middleware/html-cache-control.ts
@@ -40,7 +41,7 @@ or is cleared by a deploy or a manual workflow.
 | TanStack Query (browser)     | `frontend/app/plugins/vue-query.ts`                                          | Query key                                                                           | `staleTime` 30 s; report modules under `app/components/modules/report/` use 1 h |
 | Browser HTTP cache           | Headers from Nitro's route cache, `html-cache-control.ts`, `og-image.ts`     | URL                                                                                 | `max-age` of the route rule on cached API responses; HTML pages get `no-cache`  |
 | Nitro route cache (Redis)    | `frontend/setup/caching.ts`, production builds only                          | `nitro:routes:_:<first 16 path chars>.<hash>.json`                                  | 1 h or 1 day, per route rule                                                    |
-| Nitro cache mount (Redis)    | `frontend/setup/caching.ts`, `frontend/setup/og-image.ts`                    | `nitro-cache:*`                                                                     | Rendered OG images, 24 h; Redis TTL 3 days                                      |
+| Nitro cache mount (Redis)    | `frontend/server/plugins/redis-storage.ts`, `frontend/setup/og-image.ts`     | `nitro-cache:*`                                                                     | Rendered OG images, 24 h; Redis TTL 3 days                                      |
 | Tinybird bucket IDs (Redis)  | `frontend/server/data/tinybird/`, `libs/tinybird-client/src/bucket-cache.ts` | `project_bucket:<slug>`, `collection_bucket:<slug>`                                 | 24 h                                                                            |
 | Public API responses (Redis) | `api/src/response-cache.ts`                                                  | `insights-api:cache:<build sha>:<route>:<sha256 of input>`                          | 1 day for categories, leaderboards, OSS index; 1 h for the rest                 |
 | Public API bucket IDs        | `api/src/clients/bucket-cache.ts`                                            | Same as the frontend, in process memory                                             | 24 h, per pod                                                                   |
@@ -86,10 +87,9 @@ key holds the build SHA, a new API deploy starts on fresh keys.
 | Trigger                                   | What it clears                                                                | Where                                                   |
 | ----------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------- |
 | Continuous Deploy of `app`                | Every key in the default Redis database except `auth:*` (session revocations) | `.github/workflows/public-api-deploy.yaml`              |
-| Manual production deploy of `frontend`    | The whole Redis instance (`FLUSHALL`)                                         | `.github/workflows/production-deploy.yaml`              |
-| Production Cache Flush, by hand           | The whole Redis instance                                                      | `.github/workflows/production-cache-flush.yaml`         |
+| Manual production deploy of `frontend`    | Every key in the default Redis database except `auth:*` (session revocations) | `.github/workflows/production-deploy.yaml`              |
+| Production Cache Flush, by hand           | Every key in the default Redis database except `auth:*` (session revocations) | `.github/workflows/production-cache-flush.yaml`         |
 | Production Cache Flush (Partial), by hand | Keys for one project, the projects of one collection, or leaderboards         | `.github/workflows/production-cache-flush-partial.yaml` |
-| A collection like or unlike               | Redis keys containing `collection`                                            | `frontend/server/utils/cache.ts`                        |
 
 The partial workflow matches the 16-character Nitro key prefix, so a project flush also clears
 other projects whose slugs share the same first six characters. Staging deploys clear nothing.

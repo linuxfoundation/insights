@@ -82,7 +82,7 @@ jobs:
             local PROJECT_KEY="${STRIPPED:0:6}"
             echo "Flushing cache for project: $PROJECT (key prefix: $PROJECT_KEY)"
             kubectl exec -i "$REDIS_POD" -n insights -- \
-              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*project${PROJECT_KEY}*\" 2>/dev/null | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
+              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*project${PROJECT_KEY}*\" 2>/dev/null | grep -v '^auth:' | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
           }
 
           if [ "$TYPE" = "project" ] || [ "$TYPE" = "collection" ]; then
@@ -140,11 +140,11 @@ jobs:
 
             echo "Flushing collection cache keys matching *collection*"
             kubectl exec -i "$REDIS_POD" -n insights -- \
-              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*collection*\" 2>/dev/null | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
+              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*collection*\" 2>/dev/null | grep -v '^auth:' | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
 
           elif [ "$TYPE" = "leaderboards" ]; then
             echo "Flushing all leaderboard cache keys"
             kubectl exec -i "$REDIS_POD" -n insights -- \
-              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*leaderboard*\" 2>/dev/null | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
+              sh -c "redis-cli -h redis-svc -a \"$REDIS_PASS\" --scan --pattern \"*leaderboard*\" 2>/dev/null | grep -v '^auth:' | xargs -r redis-cli -h redis-svc -a \"$REDIS_PASS\" DEL 2>/dev/null"
             echo "Done."
           fi

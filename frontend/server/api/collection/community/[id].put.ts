@@ -8,7 +8,10 @@ import {
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
-import { assertCollectionTextLengths } from '~~/server/utils/collection-input';
+import {
+  assertCollectionFieldTypes,
+  assertCollectionTextLengths,
+} from '~~/server/utils/collection-input';
 import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import { checkGuardrails } from '~~/server/utils/guardrail';
@@ -50,11 +53,14 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
 
   const body = await readBody<Partial<UpdateCommunityCollectionInput>>(event);
 
-  if (body) {
-    assertCollectionTextLengths(body);
+  if (!body || typeof body !== 'object') {
+    throw createError({ statusCode: 400, statusMessage: 'Request body is required' });
   }
 
-  if (body?.projects !== undefined) {
+  assertCollectionFieldTypes(body);
+  assertCollectionTextLengths(body);
+
+  if (body.projects !== undefined) {
     if (!Array.isArray(body.projects) || body.projects.some((p) => typeof p !== 'string' || !p)) {
       throw createError({
         statusCode: 400,
@@ -67,7 +73,7 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
     }
   }
 
-  if (body?.repositoryUrls !== undefined) {
+  if (body.repositoryUrls !== undefined) {
     if (!Array.isArray(body.repositoryUrls)) {
       throw createError({
         statusCode: 400,
@@ -99,37 +105,7 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   }
 
   try {
-    // Fetch existing collection to check visibility and fill in missing fields for guardrails
     const repo = new CommunityCollectionRepository(cmDbPool);
-    const existing = await repo.findById(id);
-    const willBePublic =
-      body.isPrivate === false || (body.isPrivate === undefined && !existing.isPrivate);
-
-    // Run guardrail checks on name and description if the collection will be public
-    if (willBePublic) {
-      const fieldsToCheck = [
-        { field: 'name', value: (body.name ?? existing.name).trim() },
-        ...(body.description || existing.description
-          ? [
-              {
-                field: 'description',
-                value: (body.description ?? existing.description ?? '').trim(),
-              },
-            ]
-          : []),
-      ];
-
-      const guardrailResult = await checkGuardrails(fieldsToCheck);
-
-      if (guardrailResult.blocked) {
-        throw createError({
-          statusCode: 422,
-          statusMessage: guardrailResult.message,
-          data: { field: guardrailResult.field },
-        });
-      }
-    }
-
     const username = getAuthUsername(user.sub);
 
     const ssoUserRepo = new InsightsSsoUserRepository(cmDbPool);
@@ -141,15 +117,38 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
       username,
     });
 
-    const updated = await repo.update(id, ssoUser.id, {
-      name: body.name?.trim(),
-      description: body.description?.trim(),
-      isPrivate: body.isPrivate,
-      projects: body.projects,
-      repositoryUrls: body.repositoryUrls,
-    });
+    let wasPublic = false;
+    const updated = await repo.update(
+      id,
+      ssoUser.id,
+      {
+        name: body.name?.trim(),
+        description: body.description?.trim(),
+        isPrivate: body.isPrivate,
+        projects: body.projects,
+        repositoryUrls: body.repositoryUrls,
+      },
+      // Runs on the locked row, so a concurrent update can't make unchecked text public.
+      async (current) => {
+        wasPublic = !current.isPrivate;
+        if (body.isPrivate ?? current.isPrivate) return;
 
-    if (body.isPrivate === true && !existing.isPrivate) {
+        const guardrailResult = await checkGuardrails([
+          { field: 'name', value: (body.name ?? current.name).trim() },
+          { field: 'description', value: (body.description ?? current.description ?? '').trim() },
+        ]);
+
+        if (guardrailResult.blocked) {
+          throw createError({
+            statusCode: 422,
+            statusMessage: guardrailResult.message,
+            data: { field: guardrailResult.field },
+          });
+        }
+      },
+    );
+
+    if (body.isPrivate === true && wasPublic) {
       await invalidateCollectionFilteredCaches();
     }
 

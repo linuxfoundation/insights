@@ -2,44 +2,12 @@
 // SPDX-License-Identifier: MIT
 import { verifyOrRefreshOidcToken } from '../utils/auth-refresh';
 import { isLocal } from '../utils/common';
+import { isProtectedApiPath, requiresInsightsPermission } from '../utils/protected-routes';
 
 export default defineEventHandler(async (event) => {
   const url = getRouterParam(event, '_') || event.node.req.url || '';
 
-  const protectedRoutes = [
-    '/api/community/list',
-    '/api/security/update',
-    '/api/docs-readiness/update',
-    '/api/collection/community',
-    '/api/collection/like',
-  ];
-
-  // Public report routes that don't require authentication
-  const publicReportRoutes = [
-    '/api/report/cncf/geo-distribution',
-    '/api/report/cncf/country',
-    '/api/report/ai-code-tracker',
-    '/api/report/agentic-ai-momentum',
-    '/api/report/health-score-coverage',
-  ];
-  const isPublicReport = publicReportRoutes.some((route) => url.startsWith(route));
-  if (isPublicReport) {
-    return;
-  }
-
-  // Protected report routes (other /api/report endpoints)
-  const isProtectedReport = url.startsWith('/api/report') && !isPublicReport;
-  const isProtectedVulnerabilityRoute = url.includes('/security/vulnerabilities');
-  const protectedAndPermissionRoutes = ['/api/chat'];
-
-  const isProtectedRoute =
-    [...protectedRoutes, ...protectedAndPermissionRoutes].some((route) => url.startsWith(route)) ||
-    isProtectedReport ||
-    isProtectedVulnerabilityRoute;
-
-  const isPermissionRequired = protectedAndPermissionRoutes.some((route) => url.startsWith(route));
-
-  if (!isProtectedRoute) {
+  if (!isProtectedApiPath(url)) {
     return;
   }
 
@@ -57,7 +25,7 @@ export default defineEventHandler(async (event) => {
 
   event.context.user = decodedToken;
 
-  if (!isLocal && isPermissionRequired && !decodedToken.hasLfxInsightsPermission) {
+  if (!isLocal && requiresInsightsPermission(url) && !decodedToken.hasLfxInsightsPermission) {
     throw createError({
       statusCode: 401,
       statusMessage: `User does not belong to ${config.lfxAuth0TokenClaimGroupName}`,

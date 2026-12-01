@@ -23,6 +23,12 @@ export interface CommunityCollection {
   updatedAt: string;
 }
 
+// Public responses carry flags instead of the owner's Auth0 subject id.
+export type PublicCommunityCollection = Omit<CommunityCollection, 'ssoUserId'> & {
+  isCommunity: boolean;
+  isOwner?: boolean;
+};
+
 export interface CreateCommunityCollectionInput {
   name: string;
   description?: string;
@@ -38,6 +44,12 @@ export interface UpdateCommunityCollectionInput {
   isPrivate?: boolean;
   projects?: string[];
   repositoryUrls?: string[];
+}
+
+export interface LockedCollectionState {
+  name: string;
+  description: string | null;
+  isPrivate: boolean;
 }
 
 export const MAX_COLLECTIONS_PER_USER = 100;
@@ -107,13 +119,15 @@ export class CommunityCollectionRepository {
     id: string,
     ssoUserId: string,
     input: UpdateCommunityCollectionInput,
+    beforeWrite?: (current: LockedCollectionState) => Promise<void>,
   ): Promise<CommunityCollection> {
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
 
-      await this.validateOwnership(client, id, ssoUserId);
+      const current = await this.validateOwnership(client, id, ssoUserId);
+      await beforeWrite?.(current);
 
       const { projects, repositoryUrls, ...collectionData } = input;
 
@@ -239,7 +253,7 @@ export class CommunityCollectionRepository {
     orderByDirection?: string;
     ids?: string[];
     excludeIds?: string[];
-  }): Promise<{ data: CommunityCollection[]; total: number }> {
+  }): Promise<{ data: PublicCommunityCollection[]; total: number }> {
     const {
       page,
       pageSize,
@@ -357,17 +371,17 @@ export class CommunityCollectionRepository {
     return {
       data: collections.map(
         (c: CommunityCollection & { ownerName?: string; ownerLogo?: string }) => {
+          const { ssoUserId: owner, ownerName, ownerLogo, ...rest } = c;
           const summary = summaries.get(c.id)!;
 
           return {
-            ...c,
-            ownerName: undefined,
-            ownerLogo: undefined,
+            ...rest,
+            isCommunity: owner != null,
             ...summary,
-            owner: c.ownerName
+            owner: ownerName
               ? {
-                  name: c.ownerName,
-                  logo: c.ownerLogo || '',
+                  name: ownerName,
+                  logo: ownerLogo || '',
                 }
               : undefined,
             likeCount: likeCountByCollection.get(c.id) || 0,
@@ -382,7 +396,7 @@ export class CommunityCollectionRepository {
     slug: string,
     ssoUserId?: string | null,
   ): Promise<
-    | (CommunityCollection & {
+    | (PublicCommunityCollection & {
         projectCount: number;
         featuredProjects: { name: string; slug: string; logo: string }[];
       })
@@ -434,10 +448,12 @@ export class CommunityCollectionRepository {
         ? starredProjects
         : [...allProjects].sort((a, b) => a.name.localeCompare(b.name));
 
+    const { ssoUserId: owner, ownerName, ownerLogo, ...rest } = collection;
+
     return {
-      ...collection,
-      ownerName: undefined,
-      ownerLogo: undefined,
+      ...rest,
+      isCommunity: owner != null,
+      isOwner: ssoUserId != null && owner === ssoUserId,
       projectCount: allProjects.length,
       repositoryCount: allRepos.length,
       repositoryUrls: allRepos,
@@ -448,10 +464,10 @@ export class CommunityCollectionRepository {
           slug: r.slug,
           logo: r.logoUrl,
         })),
-      owner: collection.ownerName
+      owner: ownerName
         ? {
-            name: collection.ownerName,
-            logo: collection.ownerLogo || '',
+            name: ownerName,
+            logo: ownerLogo || '',
           }
         : undefined,
       likeCount: likeCountResult.rows[0]?.likeCount || 0,
@@ -495,6 +511,15 @@ export class CommunityCollectionRepository {
       }),
       total,
     };
+  }
+
+  async findPublicSlugs(): Promise<string[]> {
+    const result = await this.pool.query<{ slug: string }>(
+      `SELECT c.slug FROM collections c
+       WHERE c."deletedAt" IS NULL AND c."isPrivate" = false
+       ORDER BY c.slug`,
+    );
+    return result.rows.map((row) => row.slug);
   }
 
   async isVisibleBySlug(slug: string, ssoUserId?: string | null): Promise<boolean> {
@@ -553,9 +578,9 @@ export class CommunityCollectionRepository {
     client: PoolClient,
     collectionId: string,
     ssoUserId: string,
-  ): Promise<void> {
+  ): Promise<LockedCollectionState> {
     const result = await client.query(
-      `SELECT "ssoUserId" FROM collections WHERE id = $1 AND "deletedAt" IS NULL`,
+      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR NO KEY UPDATE`,
       [collectionId],
     );
 
@@ -566,6 +591,8 @@ export class CommunityCollectionRepository {
     if (result.rows[0].ssoUserId !== ssoUserId) {
       throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
     }
+
+    return result.rows[0];
   }
 
   private async connectProjects(

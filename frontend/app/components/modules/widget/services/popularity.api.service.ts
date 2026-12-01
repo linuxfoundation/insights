@@ -3,6 +3,7 @@
 
 import type { QueryFunction } from '@tanstack/vue-query';
 import { useQuery } from '@tanstack/vue-query';
+import { useRequestFetch } from 'nuxt/app';
 import { type ComputedRef, type Ref, computed } from 'vue';
 
 import { TanstackKey } from '~/components/shared/types/tanstack';
@@ -42,6 +43,8 @@ export interface PackagesQueryParams {
 
 class PopularityApiService {
   fetchPackageDownloads(params: ComputedRef<PopularityQueryParams>, enabled?: Ref<boolean>) {
+    // Forwards the session cookie on SSR, so an owner's private collection passes its visibility check.
+    const requestFetch = useRequestFetch();
     const queryKey = computed(() => [
       TanstackKey.PACKAGE_DOWNLOADS,
       params.value.projectSlug,
@@ -54,16 +57,19 @@ class PopularityApiService {
       params.value.name,
     ]);
     const queryFn = computed<QueryFunction<PackageDownloads>>(() =>
-      this.packageDownloadsQueryFn(() => ({
-        projectSlug: params.value.projectSlug,
-        collectionSlug: params.value.collectionSlug,
-        repos: params.value.repos,
-        granularity: params.value.granularity,
-        startDate: params.value.startDate,
-        endDate: params.value.endDate,
-        ecosystem: params.value.ecosystem,
-        name: params.value.name,
-      })),
+      this.packageDownloadsQueryFn(
+        () => ({
+          projectSlug: params.value.projectSlug,
+          collectionSlug: params.value.collectionSlug,
+          repos: params.value.repos,
+          granularity: params.value.granularity,
+          startDate: params.value.startDate,
+          endDate: params.value.endDate,
+          ecosystem: params.value.ecosystem,
+          name: params.value.name,
+        }),
+        requestFetch,
+      ),
     );
 
     return useQuery<PackageDownloads>({
@@ -75,11 +81,12 @@ class PopularityApiService {
 
   packageDownloadsQueryFn(
     query: () => Record<string, string | number | boolean | undefined | string[] | null>,
+    fetcher: typeof $fetch = $fetch,
   ): QueryFunction<PackageDownloads> {
     const { projectSlug, collectionSlug, repos, granularity, startDate, endDate, ecosystem, name } =
       query();
     return async () =>
-      await $fetch(`/api/widget/popularity/package-downloads`, {
+      await fetcher(`/api/widget/popularity/package-downloads`, {
         params: {
           project: projectSlug,
           collectionSlug,
@@ -132,6 +139,8 @@ class PopularityApiService {
   }
 
   fetchSearchQueries(params: ComputedRef<QueryParams>, enabled?: Ref<boolean>) {
+    // Forwards the session cookie on SSR, so an owner's private collection passes its visibility check.
+    const requestFetch = useRequestFetch();
     const queryKey = computed(() => [
       TanstackKey.SEARCH_QUERIES,
       params.value.projectSlug,
@@ -142,14 +151,17 @@ class PopularityApiService {
       params.value.endDate,
     ]);
     const queryFn = computed<QueryFunction<SearchQueries>>(() =>
-      this.searchQueriesQueryFn(() => ({
-        projectSlug: params.value.projectSlug,
-        collectionSlug: params.value.collectionSlug,
-        repos: params.value.repos,
-        granularity: params.value.granularity,
-        startDate: params.value.startDate,
-        endDate: params.value.endDate,
-      })),
+      this.searchQueriesQueryFn(
+        () => ({
+          projectSlug: params.value.projectSlug,
+          collectionSlug: params.value.collectionSlug,
+          repos: params.value.repos,
+          granularity: params.value.granularity,
+          startDate: params.value.startDate,
+          endDate: params.value.endDate,
+        }),
+        requestFetch,
+      ),
     );
 
     return useQuery<SearchQueries>({
@@ -161,10 +173,11 @@ class PopularityApiService {
 
   searchQueriesQueryFn(
     query: () => Record<string, string | number | boolean | undefined | string[] | null>,
+    fetcher: typeof $fetch = $fetch,
   ): QueryFunction<SearchQueries> {
     const { projectSlug, collectionSlug, repos, startDate, endDate } = query();
     return async () =>
-      await $fetch(`/api/widget/popularity/search-queries`, {
+      await fetcher(`/api/widget/popularity/search-queries`, {
         params: {
           project: projectSlug,
           collectionSlug,
@@ -176,6 +189,8 @@ class PopularityApiService {
   }
 
   fetchMailingListsMessages(params: ComputedRef<ActivityTypeQueryParams>, enabled?: Ref<boolean>) {
+    // Forwards the session cookie on SSR, so an owner's private collection passes its visibility check.
+    const requestFetch = useRequestFetch();
     const queryKey = computed(() => [
       TanstackKey.MAILING_LISTS_MESSAGES,
       params.value.projectSlug,
@@ -188,16 +203,19 @@ class PopularityApiService {
       params.value.countType,
     ]);
     const queryFn = computed<QueryFunction<MailingListsMessages>>(() =>
-      this.mailingListsMessagesQueryFn(() => ({
-        projectSlug: params.value.projectSlug,
-        collectionSlug: params.value.collectionSlug,
-        repos: params.value.repos,
-        granularity: params.value.granularity,
-        startDate: params.value.startDate,
-        endDate: params.value.endDate,
-        type: params.value.type,
-        countType: params.value.countType,
-      })),
+      this.mailingListsMessagesQueryFn(
+        () => ({
+          projectSlug: params.value.projectSlug,
+          collectionSlug: params.value.collectionSlug,
+          repos: params.value.repos,
+          granularity: params.value.granularity,
+          startDate: params.value.startDate,
+          endDate: params.value.endDate,
+          type: params.value.type,
+          countType: params.value.countType,
+        }),
+        requestFetch,
+      ),
     );
 
     return useQuery<MailingListsMessages>({
@@ -209,11 +227,12 @@ class PopularityApiService {
 
   mailingListsMessagesQueryFn(
     query: () => Record<string, string | number | boolean | undefined | string[] | null>,
+    fetcher: typeof $fetch = $fetch,
   ): QueryFunction<MailingListsMessages> {
     const { projectSlug, collectionSlug, repos, startDate, endDate, granularity, type, countType } =
       query();
     return async () =>
-      await $fetch(`/api/widget/popularity/mailing-lists-messages`, {
+      await fetcher(`/api/widget/popularity/mailing-lists-messages`, {
         params: {
           project: projectSlug,
           collectionSlug,

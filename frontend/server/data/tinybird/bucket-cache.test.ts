@@ -134,3 +134,55 @@ describe('clearBucketCache / clearAllBucketCaches — write coordination', () =>
     expect(afterClear).toBe(5);
   });
 });
+
+describe('getBucketIdForProject — in-flight entries and input validation', () => {
+  afterEach(() => {
+    delete process.env.NUXT_REDIS_URL;
+    mockStorageStore.clear();
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it('drops the in-flight entry after a cache hit, so the next call re-reads the cache', async () => {
+    process.env.NUXT_REDIS_URL = 'redis://localhost:6379';
+    const { getBucketIdForProject } = await import('./bucket-cache');
+    const slugs = Array.from({ length: 50 }, (_, i) => `project-${i}`);
+    slugs.forEach((slug, i) => mockStorageStore.set(`project_bucket:${slug}`, i));
+    const getItem = vi.spyOn(mockStorage, 'getItem');
+    const fetcher = vi.fn();
+
+    for (const slug of slugs) await getBucketIdForProject(slug, fetcher);
+    for (const slug of slugs) await getBucketIdForProject(slug, fetcher);
+
+    // A leaked entry would hand back its settled promise on the second pass without a read.
+    expect(getItem).toHaveBeenCalledTimes(slugs.length * 2);
+    expect(fetcher).not.toHaveBeenCalled();
+
+    mockStorageStore.set('project_bucket:project-0', 42);
+    expect(await getBucketIdForProject('project-0', fetcher)).toBe(42);
+  });
+
+  it.each(['k8s?x=1', 'k8s/../a', 'k8s:extra', 'a b', '-k8s', 'x'.repeat(129)])(
+    'rejects %s before any cache or Tinybird lookup',
+    async (project) => {
+      process.env.NUXT_REDIS_URL = 'redis://localhost:6379';
+      const { getBucketIdForProject } = await import('./bucket-cache');
+      const getItem = vi.spyOn(mockStorage, 'getItem');
+      const fetcher = vi.fn();
+
+      expect(await getBucketIdForProject(project, fetcher)).toBeNull();
+      expect(getItem).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts real slug shapes', async () => {
+    process.env.NUXT_REDIS_URL = 'redis://localhost:6379';
+    const { getBucketIdForProject } = await import('./bucket-cache');
+    const fetcher = vi.fn().mockResolvedValue(mockResponse([{ bucketId: 3 }]));
+
+    for (const slug of ['kubernetes', 'ACT', 'open-telemetry', 'foo_bar.js']) {
+      expect(await getBucketIdForProject(slug, fetcher)).toBe(3);
+    }
+  });
+});

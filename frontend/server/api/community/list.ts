@@ -1,7 +1,11 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
-import { paginationTotal, paginationHasMore } from '~~/server/utils/pagination';
+import {
+  paginationTotal,
+  paginationHasMore,
+  parsePaginationQuery,
+} from '~~/server/utils/pagination';
 import { CommunityMentions } from '~~/types/community/community';
 import { Pagination } from '~~/types/shared/pagination';
 
@@ -16,8 +20,7 @@ export default defineEventHandler(async (event): Promise<Pagination<CommunityMen
     });
   }
 
-  const page: number = (query.page as number) || 0;
-  const pageSize: number = (query.pageSize as number) || 20;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 20, maxPageSize: 100 });
   const platforms = Array.isArray(query.platforms)
     ? query.platforms
     : query.platforms

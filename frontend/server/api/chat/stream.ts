@@ -1,21 +1,20 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { createUIMessageStream, createUIMessageStreamResponse } from 'ai';
+import { isError } from 'h3';
 import type { Pool } from 'pg';
 
 import { DataCopilot } from '~~/lib/chat/data-copilot';
 import { InsightsProjectsRepository } from '~~/server/repo/insightsProjects.repo';
+import { enforceChatQuota } from '~~/server/utils/chat-quota';
+import {
+  MAX_CHAT_QUESTION_LENGTH,
+  MAX_STREAM_BODY_BYTES,
+  readChatRequest,
+  streamRequestSchema,
+} from '~~/server/utils/chat-request';
 
 export const maxDuration = 30;
-
-interface IStreamRequestBody {
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
-  projectSlug?: string;
-  projectName?: string;
-  pipe: string;
-  parameters?: Record<string, unknown>;
-  conversationId?: string;
-}
 
 export default defineEventHandler(async (event): Promise<Response | Error> => {
   // Set streaming headers for Cloudflare compatibility
@@ -29,17 +28,18 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
 
   try {
     const { messages, projectName, pipe, parameters, conversationId, projectSlug } =
-      await readBody<IStreamRequestBody>(event);
+      await readChatRequest(event, streamRequestSchema, MAX_STREAM_BODY_BYTES);
 
-    if (!projectSlug) {
-      throw createError({ statusCode: 400, statusMessage: 'Project slug is required' });
-    }
-
-    const question = messages?.filter((m) => m.role === 'user').pop()?.content;
+    const question = messages.filter((m) => m.role === 'user').pop()?.content;
 
     if (!question) {
       throw createError({ statusCode: 400, statusMessage: 'Question is required' });
     }
+    if (question.length > MAX_CHAT_QUESTION_LENGTH) {
+      throw createError({ statusCode: 413, statusMessage: 'Question is too long' });
+    }
+
+    await enforceChatQuota(event, 'stream');
 
     // Generate conversationId if not provided
     const finalConversationId = conversationId || crypto.randomUUID();
@@ -82,6 +82,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
 
     return createUIMessageStreamResponse({ stream });
   } catch (error) {
+    if (isError(error)) throw error;
     throw createError({
       statusCode: 500,
       statusMessage:

@@ -3,6 +3,8 @@
 
 export default {
   sitemap: {
+    // The module's own cache is per-pod memory that collection visibility changes can't clear.
+    cacheMaxAgeSeconds: 0,
     sitemaps: {
       static: {
         sources: ['/api/seo/sitemap/static'],

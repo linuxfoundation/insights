@@ -45,7 +45,7 @@ export interface SearchResponse {
  * - name (string | null): The name or title of the search result, or null if not provided.
  *
  * Errors:
- * - 500: Internal Server Error.
+ * - 503: The search backend failed; nothing is cached.
  */
 export default defineEventHandler(async (event) => {
   const query: Record<string, string | number> = getQuery(event);
@@ -111,11 +111,7 @@ export default defineEventHandler(async (event) => {
     };
   } catch (error) {
     console.error('Error fetching search results:', error);
-    return {
-      projects,
-      repositories,
-      collections,
-      organizations,
-    };
+    // An error status keeps the failure out of the 24h route cache; empty arrays would be stored.
+    throw createError({ statusCode: 503, statusMessage: 'Search is temporarily unavailable' });
   }
 });

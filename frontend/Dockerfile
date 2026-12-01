@@ -36,12 +36,10 @@ RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
 FROM deps AS builder
 
 ARG APP_ENV=production
-ARG NUXT_REDIS_URL
 # The exported spec lists this as its server, so the reference's examples call the API host.
 ARG API_PUBLIC_URL
 
 ENV NUXT_APP_ENV=$APP_ENV
-ENV NUXT_REDIS_URL=$NUXT_REDIS_URL
 ENV NODE_OPTIONS=--max-old-space-size=4096
 
 WORKDIR /app

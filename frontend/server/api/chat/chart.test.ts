@@ -5,6 +5,7 @@ import { createError, type H3Event } from 'h3';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 
 const mockReadBody = vi.fn();
+const mockEnforceChatQuota = vi.fn();
 const mockExecutePipeInstructions = vi.fn();
 const mockGetBucketIdForProject = vi.fn();
 const mockGenerateChartConfig = vi.fn();
@@ -21,6 +22,14 @@ vi.mock('../../data/tinybird/tinybird', () => ({
   fetchFromTinybird: vi.fn(),
 }));
 
+vi.mock('../../utils/request-body', () => ({
+  readBoundedJsonBody: (...args: unknown[]) => mockReadBody(...args),
+}));
+
+vi.mock('../../utils/chat-quota', () => ({
+  enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
+}));
+
 vi.mock('../../repo/chat.repo', () => ({
   ChatRepository: vi.fn(),
 }));
@@ -32,7 +41,6 @@ vi.mock('../../../lib/chat/chart/generator', () => ({
 
 global.defineEventHandler = vi.fn((handler) => handler);
 global.createError = vi.fn(createError);
-global.readBody = mockReadBody;
 
 type Handler = (event: H3Event) => Promise<unknown>;
 
@@ -66,6 +74,22 @@ describe('POST /api/chat/chart', () => {
 
     expect(mockExecutePipeInstructions).not.toHaveBeenCalled();
     expect(mockGetBucketIdForProject).not.toHaveBeenCalled();
+    expect(mockGenerateChartConfig).not.toHaveBeenCalled();
+  });
+
+  it('returns 413 for a missing or oversized body without generating a chart', async () => {
+    mockReadBody.mockResolvedValue(undefined);
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: 413 });
+    expect(mockGenerateChartConfig).not.toHaveBeenCalled();
+  });
+
+  it('stops before generating when the user is over the quota', async () => {
+    mockReadBody.mockResolvedValue({ results: [{ Count: 3 }], userQuery: 'chart this' });
+    mockEnforceChatQuota.mockRejectedValueOnce(createError({ statusCode: 429 }));
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockEnforceChatQuota).toHaveBeenCalledWith(event, 'chart');
     expect(mockGenerateChartConfig).not.toHaveBeenCalled();
   });
 

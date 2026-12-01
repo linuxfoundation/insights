@@ -2,6 +2,12 @@
 // SPDX-License-Identifier: MIT
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+const collectionExists = vi.hoisted(() => vi.fn());
+vi.mock('../src/lib/collections-db.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/lib/collections-db.js')>()),
+  collectionExists,
+}));
+
 import { leaderboardTypes, toEntry } from '../src/lib/leaderboards.js';
 import {
   callsTo,
@@ -39,6 +45,8 @@ let all: unknown[] = [];
 const { get } = useApp();
 
 beforeEach(() => {
+  collectionExists.mockReset();
+  collectionExists.mockImplementation(async (_request, slug: string) => slug === 'cncf');
   all = Array.from({ length: 5 }, (_, index) => row(index + 1));
   mockFetch.mockImplementation(
     tinybirdStub((url) => {
@@ -102,6 +110,24 @@ describe('Tinybird call (AC1)', () => {
     const [call] = callsTo(pipePath);
     expect(call?.searchParams.has('search')).toBe(false);
     expect(call?.searchParams.has('collectionSlug')).toBe(false);
+  });
+});
+
+describe('collectionSlug visibility', () => {
+  it.each(['no-such-collection', 'someone-elses-private-list'])(
+    'answers 404 for %s without calling Tinybird',
+    async (collectionSlug) => {
+      const res = await get(`${route}?${queryString({ collectionSlug })}`);
+      expect(res.statusCode).toBe(404);
+      expect(res.json()).toMatchObject({ code: 'not_found', message: 'Collection not found' });
+      expect(collectionExists.mock.calls[0]?.[1]).toBe(collectionSlug);
+      expect(mockFetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('skips the lookup without collectionSlug', async () => {
+    await bodyOf();
+    expect(collectionExists).not.toHaveBeenCalled();
   });
 });
 

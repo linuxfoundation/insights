@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import type { CategoryGroup } from '~~/types/category';
 import type { Category } from '~~/types/category/category';
 import type { Pagination } from '~~/types/shared/pagination';
@@ -30,8 +31,7 @@ export default defineEventHandler(async (event): Promise<Pagination<CategoryGrou
   const type: string = (query?.type as string) || '';
 
   // Pagination parameters
-  const page: number = Number(query?.page) || 0;
-  const pageSize: number = Number(query?.pageSize) || 30;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 30, maxPageSize: 100 });
 
   try {
     const res = await fetchFromTinybird<Category[]>('/v0/pipes/category_list.json', {

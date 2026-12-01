@@ -124,18 +124,25 @@ const generateChart = async () => {
 
   isLoading.value = true;
 
-  const response = await copilotApiService.callChartApi(props.data, props.conversationId);
-  const data = await response.json();
+  try {
+    const response = await copilotApiService.callChartApi(props.data, props.conversationId);
+    const data = await response.json();
 
-  if (data.config && data.success && data.dataMapping) {
-    chartConfig.value = applySeriesStyle(patchChartData(data.config, data.dataMapping)) as Config;
-  } else {
+    if (data.config && data.success && data.dataMapping) {
+      chartConfig.value = applySeriesStyle(patchChartData(data.config, data.dataMapping)) as Config;
+    } else {
+      isError.value = true;
+      errorType.value = data.isMetric ? 'chart-empty' : 'chart-error';
+
+      emit('update:config', null, errorType.value);
+    }
+  } catch {
     isError.value = true;
-    errorType.value = data.isMetric ? 'chart-empty' : 'chart-error';
-
+    errorType.value = 'chart-error';
     emit('update:config', null, errorType.value);
+  } finally {
+    isLoading.value = false;
   }
-  isLoading.value = false;
 };
 
 const handleRetry = () => {

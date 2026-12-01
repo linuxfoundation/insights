@@ -56,7 +56,10 @@ const event = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockUpdate.mockResolvedValue({ id: 'c1' });
+  mockUpdate.mockImplementation(async (_id, _user, _input, beforeWrite) => {
+    await beforeWrite?.(await mockFindById());
+    return { id: 'c1' };
+  });
 });
 
 describe('collection updates and cached collection-filtered responses', () => {
@@ -66,7 +69,12 @@ describe('collection updates and cached collection-filtered responses', () => {
 
     await putHandler(event);
 
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'apiproject.']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
+      'apileaderboard',
+      'projectlistcache',
+      'apiseositemapcol',
+      '__sitemap__colle',
+    ]);
   });
 
   it('keeps them when visibility does not change', async () => {
@@ -82,6 +90,11 @@ describe('collection updates and cached collection-filtered responses', () => {
     await deleteHandler(event);
 
     expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'apiproject.']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
+      'apileaderboard',
+      'projectlistcache',
+      'apiseositemapcol',
+      '__sitemap__colle',
+    ]);
   });
 });

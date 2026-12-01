@@ -6,6 +6,12 @@ import { Pool } from 'pg';
 import { generateChartConfig, modifyChartConfig } from '../../../lib/chat/chart/generator';
 import { Result, Config, DataMapping } from '../../../lib/chat/chart/types';
 import { ChatRepository } from '../../repo/chat.repo';
+import { enforceChatQuota } from '../../utils/chat-quota';
+import {
+  chartRequestSchema,
+  MAX_CHART_BODY_BYTES,
+  readChatRequest,
+} from '../../utils/chat-request';
 
 export const maxDuration = 30;
 
@@ -27,14 +33,6 @@ async function getRouterReasoningFromConversation(
   }
 }
 
-interface IChartRequestBody {
-  results?: Result[];
-  userQuery?: string;
-  currentConfig?: Config;
-  instructions?: string;
-  conversationId?: string;
-}
-
 interface ChartConfigResponse {
   success: boolean;
   isModification: boolean;
@@ -46,7 +44,9 @@ interface ChartConfigResponse {
 export default defineEventHandler(async (event): Promise<ChartConfigResponse | Error> => {
   try {
     const { results, userQuery, currentConfig, instructions, conversationId } =
-      await readBody<IChartRequestBody>(event);
+      await readChatRequest(event, chartRequestSchema, MAX_CHART_BODY_BYTES);
+
+    await enforceChatQuota(event, 'chart');
 
     // Get router reasoning from conversation
     const routerReasoning = await getRouterReasoningFromConversation(

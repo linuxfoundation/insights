@@ -66,6 +66,7 @@ SPDX-License-Identifier: MIT
             placeholder="Ask a follow-up question..."
             class="w-full p-4 bg-transparent text-sm resize-none focus:outline-none"
             rows="2"
+            maxlength="2000"
             style="word-break: break-word; white-space: pre-wrap"
             :disabled="isLoading || isChartLoading"
             @keydown.enter.prevent="handleSubmit"

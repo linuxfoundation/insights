@@ -1,6 +1,8 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 
+import { IncomingMessage } from 'node:http';
+
 import { RedisClientType } from '@redis/client';
 import type { H3Event } from 'h3';
 
@@ -50,6 +52,11 @@ export async function handleRateLimiting(
 ) {
   // Skip rate limiting if disabled
   if (!rateLimiterConfig.enabled) {
+    return;
+  }
+
+  // SSR's in-process $fetch uses a mock request; only the page request that spawned it is counted.
+  if (!(event.node.req instanceof IncomingMessage)) {
     return;
   }
 
