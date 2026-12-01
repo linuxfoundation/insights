@@ -139,7 +139,7 @@ describe('Router Agent', () => {
       const router = new RouterAgent();
       expect(router).toBeDefined();
       expect(router.name).toBe('Router');
-      expect(router.temperature).toBe(0);
+      expect(router.temperature).toBeUndefined();
     });
 
     test('should validate output schema for both implementations', () => {

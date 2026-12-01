@@ -9,7 +9,7 @@ import { BaseAgent } from './base-agent';
 export class RouterAgent extends BaseAgent<RouterAgentInput, RouterOutput> {
   readonly name = 'Router';
   readonly outputSchema = routerOutputSchema;
-  readonly temperature = 0;
+  readonly temperature = undefined;
   readonly maxSteps = 6; // Allow router to use list_datasources if needed
 
   protected getModel(input: RouterAgentInput): any {
