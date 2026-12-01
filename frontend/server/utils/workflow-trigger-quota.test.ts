@@ -1,9 +1,13 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import type { RedisClientType } from '@redis/client';
+import type { H3Event } from 'h3';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { getRedisClient } from './redis-client';
 import {
+  claimWorkflowTrigger,
   claimWorkflowTriggerWith,
   MAX_TRIGGERS_GLOBAL,
   MAX_TRIGGERS_PER_USER,
@@ -11,6 +15,16 @@ import {
 
 // @ts-expect-error - stubbing the Nitro auto-import for unit tests
 global.createError = vi.fn((error) => error);
+
+vi.mock('./redis-client', () => ({ getRedisClient: vi.fn() }));
+
+const runtimeConfig = vi.hoisted(() => ({
+  redisUrl: 'redis://localhost:6379',
+  rateLimiter: { redisDatabase: 1 },
+}));
+mockNuxtImport('useRuntimeConfig', (original) => () => ({ ...original(), ...runtimeConfig }));
+
+const eventFor = (sub?: string) => ({ context: { user: sub ? { sub } : undefined } }) as H3Event;
 
 function createRedisMock() {
   const store = new Map<string, number | string>();
@@ -95,5 +109,46 @@ describe('claimWorkflowTriggerWith', () => {
     store.set('workflow-trigger:global', 5);
     await claimWorkflowTriggerWith(redis, 'user-1', 'repo-a');
     expect(ttls.get('workflow-trigger:global')).toBeGreaterThan(0);
+  });
+});
+
+describe('claimWorkflowTrigger', () => {
+  beforeEach(() => {
+    runtimeConfig.redisUrl = 'redis://localhost:6379';
+    vi.mocked(getRedisClient).mockReset();
+  });
+
+  it('skips the check when Redis is not configured', async () => {
+    runtimeConfig.redisUrl = '';
+    const release = await claimWorkflowTrigger(eventFor(), 'repo-a');
+    await expect(release()).resolves.toBeUndefined();
+    expect(getRedisClient).not.toHaveBeenCalled();
+  });
+
+  it('returns 401 without a session subject', async () => {
+    await expect(claimWorkflowTrigger(eventFor(), 'repo-a')).rejects.toMatchObject({
+      statusCode: 401,
+    });
+  });
+
+  it('returns 503 when Redis cannot be reached', async () => {
+    vi.mocked(getRedisClient).mockRejectedValue(new Error('ECONNREFUSED'));
+    await expect(claimWorkflowTrigger(eventFor('user-1'), 'repo-a')).rejects.toMatchObject({
+      statusCode: 503,
+    });
+  });
+
+  it('returns 503 when a Redis command fails and keeps quota 429s', async () => {
+    const { redis } = createRedisMock();
+    vi.mocked(getRedisClient).mockResolvedValue(redis);
+    await claimWorkflowTrigger(eventFor('user-1'), 'repo-a');
+    await expect(claimWorkflowTrigger(eventFor('user-2'), 'repo-a')).rejects.toMatchObject({
+      statusCode: 429,
+    });
+
+    vi.mocked(redis.set).mockRejectedValueOnce(new Error('READONLY'));
+    await expect(claimWorkflowTrigger(eventFor('user-1'), 'repo-b')).rejects.toMatchObject({
+      statusCode: 503,
+    });
   });
 });

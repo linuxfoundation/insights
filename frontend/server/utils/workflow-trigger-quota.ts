@@ -71,14 +71,15 @@ export async function claimWorkflowTrigger(
     throw createError({ statusCode: 401, statusMessage: 'Unauthorized' });
   }
 
-  let redis: RedisClientType;
   try {
     const { redisDatabase } = config.rateLimiter as RateLimiterConfig;
-    redis = await getRedisClient(config.redisUrl, redisDatabase, true);
+    const redis = await getRedisClient(config.redisUrl, redisDatabase, true);
+    return await claimWorkflowTriggerWith(redis, user.sub, target);
   } catch (error) {
+    if (error && typeof error === 'object' && 'statusCode' in error) {
+      throw error;
+    }
     console.error('Workflow trigger quota unavailable:', error);
     throw createError({ statusCode: 503, statusMessage: 'Service temporarily unavailable' });
   }
-
-  return claimWorkflowTriggerWith(redis, user.sub, target);
 }
