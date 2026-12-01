@@ -27,16 +27,35 @@ export function buildIssueBody(body: ReportRequest): string {
   return description.join('\n');
 }
 
-// Keep the footer format in sync with .github/workflows/mirror-issue-internal.yml.
+const QUOTE_MAX = 60000;
+
+// Quoted, with raw HTML disabled, so user text can't leave the quote or pass for the attribution.
+export function quoteMarkdown(text: string): string {
+  const quoted = text
+    .replaceAll('<', '&lt;')
+    .split(/\r\n|\r|\n/)
+    .map((line) => `> ${line}`)
+    .join('\n');
+  // Escaping and quoting grow the text; stay under GitHub's 65,536-character body limit.
+  if (quoted.length <= QUOTE_MAX) return quoted;
+  const cut = quoted.lastIndexOf('\n', QUOTE_MAX);
+  return `${quoted.slice(0, cut > 0 ? cut : QUOTE_MAX)}\n> _Truncated, see the public issue._`;
+}
+
+// Attribution goes first: an unclosed HTML comment in the user text would swallow anything after it.
+// Keep the format in sync with .github/workflows/mirror-issue-internal.yml.
 export function buildInternalIssueBody(
   issueBody: string,
   githubUrl: string,
   lfid: string,
   email: string,
 ): string {
-  return [issueBody, '---', `Public issue: ${githubUrl}`, `Reported by: ${lfid} (${email})`].join(
-    '\n\n',
-  );
+  return [
+    `Public issue: ${githubUrl}`,
+    `Reported by: ${lfid} (${email})`,
+    '---',
+    quoteMarkdown(issueBody),
+  ].join('\n\n');
 }
 
 const SLUG_MAX = 200;
