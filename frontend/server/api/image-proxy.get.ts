@@ -2,7 +2,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpsGet } from 'node:https';
+import { isIP } from 'node:net';
 
+import { BlockedAddressError, isPublicAddress, publicOnlyLookup } from '../utils/public-address';
+
+const MAX_REDIRECTS = 3;
 const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_FETCHES = 16;
@@ -28,40 +34,54 @@ function releaseSlot() {
   else activeFetches--;
 }
 
-const PRIVATE_HOST_PATTERNS = [
-  /^localhost$/i,
-  /\.local$/i,
-  /\.internal$/i,
-  /^127\./,
-  /^10\./,
-  /^192\.168\./,
-  /^169\.254\./,
-  /^0\.0\.0\.0$/,
-  /^::1$/,
-];
-const PRIVATE_172 = /^172\.(1[6-9]|2\d|3[0-1])\./;
+const hostNotAllowed = () => createError({ statusCode: 400, statusMessage: 'Host not allowed' });
 
-function isPublicHost(hostname: string): boolean {
-  if (!hostname) return false;
-  if (PRIVATE_172.test(hostname)) return false;
-  return !PRIVATE_HOST_PATTERNS.some((re) => re.test(hostname));
+// IP literals skip DNS lookup, so check them here; names are checked on resolve in publicOnlyLookup.
+function assertFetchable(target: URL) {
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    throw createError({ statusCode: 400, statusMessage: 'Unsupported protocol' });
+  }
+  const host = target.hostname.replace(/^\[|\]$/g, '');
+  if (!host || (isIP(host) && !isPublicAddress(host))) throw hostNotAllowed();
+}
+
+function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
+  const send = target.protocol === 'https:' ? httpsGet : httpGet;
+  return new Promise((resolve, reject) => {
+    send(target, { signal, lookup: publicOnlyLookup, headers: { Accept: 'image/*' } }, resolve).on(
+      'error',
+      (err) => reject(err instanceof BlockedAddressError ? hostNotAllowed() : err),
+    );
+  });
+}
+
+// Follows redirects by hand so every hop goes through the same checks as the first request.
+async function fetchPublic(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
+  for (let hop = 0; ; hop++) {
+    assertFetchable(target);
+    const res = await get(target, signal);
+    const location = res.headers.location;
+    if (!res.statusCode || res.statusCode < 300 || res.statusCode >= 400 || !location) return res;
+    res.resume();
+    if (hop >= MAX_REDIRECTS) {
+      throw createError({ statusCode: 502, statusMessage: 'Too many redirects' });
+    }
+    target = new URL(location, target);
+  }
 }
 
 const tooLarge = () => createError({ statusCode: 413, statusMessage: 'Image too large' });
 
-async function readLimited(body: ReadableStream<Uint8Array>): Promise<Buffer> {
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
+async function readLimited(body: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
+  for await (const chunk of body as AsyncIterable<Buffer>) {
+    total += chunk.byteLength;
     if (total > MAX_BYTES) {
-      await reader.cancel().catch(() => {});
+      body.destroy();
       throw tooLarge();
     }
-    chunks.push(value);
+    chunks.push(chunk);
   }
   return Buffer.concat(chunks, total);
 }
@@ -79,12 +99,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Invalid url' });
   }
 
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw createError({ statusCode: 400, statusMessage: 'Unsupported protocol' });
-  }
-  if (!isPublicHost(parsed.hostname)) {
-    throw createError({ statusCode: 400, statusMessage: 'Host not allowed' });
-  }
+  assertFetchable(parsed);
 
   if (!(await acquireSlot())) {
     setHeader(event, 'Retry-After', 1);
@@ -95,26 +110,22 @@ export default defineEventHandler(async (event) => {
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
   try {
-    const upstream = await fetch(parsed.toString(), {
-      signal: controller.signal,
-      redirect: 'follow',
-      headers: { Accept: 'image/*' },
-    });
+    const upstream = await fetchPublic(parsed, controller.signal);
 
-    if (!upstream.ok || !upstream.body) {
+    if (!upstream.statusCode || upstream.statusCode < 200 || upstream.statusCode >= 300) {
       throw createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
     }
 
-    const contentType = upstream.headers.get('content-type') || '';
+    const contentType = upstream.headers['content-type'] || '';
     if (!contentType.startsWith('image/')) {
       throw createError({ statusCode: 415, statusMessage: 'Not an image' });
     }
 
-    if (Number(upstream.headers.get('content-length')) > MAX_BYTES) {
+    if (Number(upstream.headers['content-length']) > MAX_BYTES) {
       throw tooLarge();
     }
 
-    const buffer = await readLimited(upstream.body);
+    const buffer = await readLimited(upstream);
 
     setHeader(event, 'Content-Type', contentType);
     setHeader(event, 'Cache-Control', 'public, max-age=86400, immutable');
