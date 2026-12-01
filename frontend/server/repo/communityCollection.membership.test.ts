@@ -30,7 +30,7 @@ function createDb(collectionCount = 0) {
     if (sql.includes('INSERT INTO collections')) {
       return { rows: [{ id: 'c1' }] };
     }
-    if (sql.includes('SELECT "ssoUserId" FROM collections')) {
+    if (sql.includes('SELECT "ssoUserId"')) {
       return { rows: [{ ssoUserId: 'u' }] };
     }
     if (sql.includes('FROM "insightsProjects"')) {
