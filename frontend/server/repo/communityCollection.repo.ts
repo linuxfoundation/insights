@@ -553,7 +553,7 @@ export class CommunityCollectionRepository {
     ssoUserId: string,
   ): Promise<LockedCollectionState> {
     const result = await client.query(
-      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR UPDATE`,
+      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR NO KEY UPDATE`,
       [collectionId],
     );
 

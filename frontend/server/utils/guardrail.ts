@@ -25,6 +25,8 @@ function getClient(
   return new BedrockRuntimeClient({
     region,
     ...(credentials && { credentials }),
+    // Moderation runs while the collection row is locked, so a hung call must not hold it.
+    requestHandler: { requestTimeout: 10_000, connectionTimeout: 5_000 },
   });
 }
 

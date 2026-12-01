@@ -12,7 +12,7 @@ function createRepo() {
   const calls: string[] = [];
   const query = vi.fn(async (sql: string) => {
     calls.push(sql.trim().split(/\s+/).slice(0, 2).join(' '));
-    if (sql.includes('FOR UPDATE')) {
+    if (sql.includes('FOR NO KEY UPDATE')) {
       return { rows: [{ ssoUserId: 'u', name: 'List', description: null, isPrivate: true }] };
     }
     return { rows: [] };
@@ -32,7 +32,7 @@ describe('CommunityCollectionRepository.update', () => {
 
     await repo.update('c1', 'u', { name: 'Renamed' }, hook);
 
-    expect(query.mock.calls[1][0]).toContain('FOR UPDATE');
+    expect(query.mock.calls[1][0]).toContain('FOR NO KEY UPDATE');
     expect(hook).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'List', description: null, isPrivate: true }),
     );
