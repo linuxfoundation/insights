@@ -243,7 +243,6 @@ const stripEmojis = (text: string): string => {
 };
 
 const isCommunity = computed(() => !!collection.value?.isCommunity);
-const collectionLogo = await fetchOgImageLogo(collection.value?.logoUrl);
 
 const safeName = computed(() => stripEmojis(collection.value?.name || ''));
 
@@ -254,9 +253,15 @@ const safeDescription = computed(() => {
   return desc.substring(0, maxLength).trim() + '...';
 });
 
-const projectLogos = (
-  await Promise.all((collection.value?.featuredProjects ?? []).slice(0, 5).map((p) => fetchOgImageLogo(p.logo)))
-).filter(Boolean);
+// Each layout renders one set of logos, so fetch only that set, in parallel.
+const featuredLogoUrls = isCommunity.value
+  ? (collection.value?.featuredProjects ?? []).slice(0, 5).map((p) => p.logo)
+  : [];
+const [collectionLogo, ...featuredLogos] = await Promise.all([
+  isCommunity.value ? '' : fetchOgImageLogo(collection.value?.logoUrl),
+  ...featuredLogoUrls.map(fetchOgImageLogo),
+]);
+const projectLogos = featuredLogos.filter(Boolean);
 
 // Reversed so first logo renders last in DOM (appears on top in SVG stacking order)
 const reversedProjectLogos = [...projectLogos].reverse();
