@@ -109,15 +109,6 @@ jobs:
             --kube-endpoint PUBLIC_ENDPOINT \
             --overwrite
 
-      # The Redis URL is baked into the image at build time, so it is read from the same config map the pods use.
-      - name: Read the Redis URL
-        if: inputs.service == 'frontend'
-        id: redis
-        run: |
-          REDIS_URL=$(kubectl get configmap insights-config-map -n insights -o jsonpath='{.data.NUXT_REDIS_URL}')
-          echo "::add-mask::$REDIS_URL"
-          echo "url=$REDIS_URL" >> "$GITHUB_OUTPUT"
-
       - name: Build docker image
         uses: ./.github/actions/build-docker-image
         id: build-docker-image
@@ -126,7 +117,6 @@ jobs:
           dockerfile: ${{ steps.config.outputs.dockerfile }}
           image-name: ${{ steps.config.outputs.image_name }}
           build-args: |
-            ${{ inputs.service == 'frontend' && format('NUXT_REDIS_URL={0}', steps.redis.outputs.url) || '' }}
             ${{ inputs.service == 'frontend' && format('API_PUBLIC_URL={0}', vars.API_PUBLIC_URL) || '' }}
 
       - name: Update Deployment Image
