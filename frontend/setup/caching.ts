@@ -80,7 +80,26 @@ export default {
     // Nitro picks the cache wrapper by matching route rules against the handler's route with
     // params replaced by `_`, so only a `:slug` pattern covers both that and a real request path.
     // Every route jwt-auth gates must resolve to `cache: false` (enforced in caching.test.ts).
-    '/api/project/:slug/security/**': { cache: false, headers: noCacheHeaders, prerender: false },
+    '/api/project/:slug/security/vulnerabilities': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-summary': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-by-severity': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
+    '/api/project/:slug/security/vulnerabilities-by-ecosystem': {
+      cache: false,
+      headers: noCacheHeaders,
+      prerender: false,
+    },
     '/api/community/list': { cache: false, headers: noCacheHeaders, prerender: false },
     '/api/docs-readiness/update': { cache: false, headers: noCacheHeaders, prerender: false },
     ...(process.env.NUXT_APP_ENV === 'production'

@@ -61,6 +61,8 @@ describe('caching configuration', () => {
       expect(requestRule.headers?.['cache-control'], route).toBe(noCacheHeader);
     }
     expect(effectiveRule('/api/project/_/insights').cache).not.toBe(false);
+    // The public assessment route keeps the default cache.
+    expect(effectiveRule('/api/project/_/security/assessment').cache).not.toBe(false);
   });
 
   test('every route jwt-auth gates is excluded from the redis cache', async () => {
