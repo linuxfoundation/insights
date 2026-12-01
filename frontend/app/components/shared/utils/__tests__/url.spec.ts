@@ -13,6 +13,8 @@ describe('toHttpUrl', () => {
 
   it('prefixes https:// on scheme-less hosts', () => {
     expect(toHttpUrl('github.com/cncf')).toBe('https://github.com/cncf');
+    expect(toHttpUrl('example.org:8443/docs')).toBe('https://example.org:8443/docs');
+    expect(toHttpUrl('localhost:3000')).toBe('https://localhost:3000');
     expect(toHttpUrl('www.linkedin.com/company/cncf')).toBe(
       'https://www.linkedin.com/company/cncf',
     );
