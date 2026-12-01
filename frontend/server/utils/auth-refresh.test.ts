@@ -243,6 +243,16 @@ describe('revokeRefreshToken', () => {
     });
   });
 
+  it('revokes a legacy cookie that holds the raw Auth0 token', async () => {
+    cookies.insights_refresh_token = 'raw-rt';
+
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'raw-rt', {
+      token_type_hint: 'refresh_token',
+    });
+  });
+
   it('does nothing without a refresh cookie', async () => {
     await revokeRefreshToken(event);
 
@@ -251,8 +261,11 @@ describe('revokeRefreshToken', () => {
 
   it('does not throw when Auth0 rejects the revocation', async () => {
     cookies.insights_refresh_token = refreshCookie('rt-live');
-    vi.mocked(tokenRevocation).mockRejectedValueOnce(new Error('invalid_request'));
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(tokenRevocation).mockRejectedValueOnce(new Error('body token=rt-live'));
 
     await expect(revokeRefreshToken(event)).resolves.toBeUndefined();
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain('rt-live');
+    errorSpy.mockRestore();
   });
 });
