@@ -73,7 +73,10 @@ function getHashedClientIp(event: H3Event, secret: string): string {
  * @param pattern - The pattern to match against (supports * wildcard)
  * @returns true if the route matches the pattern
  */
-function matchesRoute(route: string, pattern: string): boolean {
+function matchesRoute(route: string, rawPattern: string): boolean {
+  // Routes arrive lowercased by normalizePath, so compare against a lowercased pattern too
+  const pattern = rawPattern.toLowerCase();
+
   // Exact match
   if (route === pattern) {
     return true;

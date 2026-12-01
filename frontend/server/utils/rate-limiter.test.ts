@@ -462,6 +462,23 @@ describe('checkRateLimit', () => {
       expect(new Set(keys).size).toBe(1);
     });
 
+    it('matches a mixed-case rule route against a lowercased request path', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        rules: [{ route: '/api/Mixed/*', maxRequests: 7, windowSeconds: 60 }],
+      };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+
+      const result = await checkRateLimit(
+        createEvent({ path: '/api/mixed/x', method: 'GET' }),
+        config,
+        redis,
+      );
+
+      expect(result.limit).toBe(7);
+    });
+
     it('matches the /api/report rule with a query string and blocks the 11th request', async () => {
       const { default: appConfig } = await import('../../setup/rate-limiter');
       const config: RateLimiterConfig = { ...appConfig, subnetLimit: undefined };
