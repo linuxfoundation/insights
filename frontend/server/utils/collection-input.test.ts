@@ -3,7 +3,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 
-import { assertCollectionIsPrivate, assertCollectionTextLengths } from './collection-input';
+import { assertCollectionFieldTypes, assertCollectionTextLengths } from './collection-input';
 
 global.createError = vi.fn((error) => error);
 
@@ -35,15 +35,28 @@ describe('assertCollectionTextLengths', () => {
   });
 });
 
-describe('assertCollectionIsPrivate', () => {
-  it.each([true, false, undefined])('accepts %s', (isPrivate) => {
-    expect(() => assertCollectionIsPrivate({ isPrivate })).not.toThrow();
+describe('assertCollectionFieldTypes', () => {
+  it.each([true, false, undefined])('accepts isPrivate %s', (isPrivate) => {
+    expect(() => assertCollectionFieldTypes({ isPrivate })).not.toThrow();
   });
 
   it.each(['false', 'f', 'no', 'off', '0', 'true', 0, 1, null, {}, []])(
-    'rejects %j',
+    'rejects isPrivate %j',
     (isPrivate) => {
-      expect(() => assertCollectionIsPrivate({ isPrivate })).toThrow(
+      expect(() => assertCollectionFieldTypes({ isPrivate })).toThrow(
+        expect.objectContaining({ statusCode: 400 }),
+      );
+    },
+  );
+
+  it('accepts string fields and a null description', () => {
+    expect(() => assertCollectionFieldTypes({ name: 'List', description: null })).not.toThrow();
+  });
+
+  it.each([{ name: 1 }, { name: null }, { description: 1 }, { description: [] }])(
+    'rejects %j',
+    (body) => {
+      expect(() => assertCollectionFieldTypes(body)).toThrow(
         expect.objectContaining({ statusCode: 400 }),
       );
     },

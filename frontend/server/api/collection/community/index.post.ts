@@ -9,7 +9,7 @@ import {
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
 import {
-  assertCollectionIsPrivate,
+  assertCollectionFieldTypes,
   assertCollectionTextLengths,
 } from '~~/server/utils/collection-input';
 import { getAuthUsername } from '~~/server/utils/common';
@@ -42,12 +42,17 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
 
   const body = await readBody<Partial<CreateCommunityCollectionInput>>(event);
 
-  if (!body?.name?.trim()) {
+  if (!body || typeof body !== 'object') {
+    throw createError({ statusCode: 400, statusMessage: 'Request body is required' });
+  }
+
+  assertCollectionFieldTypes(body);
+
+  if (!body.name?.trim()) {
     throw createError({ statusCode: 400, statusMessage: 'Name is required' });
   }
 
   assertCollectionTextLengths(body);
-  assertCollectionIsPrivate(body);
 
   if (body.projects !== undefined) {
     if (!Array.isArray(body.projects) || body.projects.some((p) => typeof p !== 'string' || !p)) {
