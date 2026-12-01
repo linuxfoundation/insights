@@ -3,8 +3,6 @@
 import type { Pool } from 'pg';
 
 import { CollectionLikeRepository } from '~~/server/repo/collectionLike.repo';
-import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
-import { getAuthUsername } from '~~/server/utils/common';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
 /**
@@ -30,15 +28,7 @@ export default defineEventHandler(async (event): Promise<{ ids: string[] } | Err
   }
 
   try {
-    const ssoUser = await new InsightsSsoUserRepository(cmDbPool).findByUsername(
-      getAuthUsername(user.sub),
-    );
-
-    if (!ssoUser) {
-      return { ids: [] };
-    }
-
-    return { ids: await new CollectionLikeRepository(cmDbPool).findLikedIds(ssoUser.id) };
+    return { ids: await new CollectionLikeRepository(cmDbPool).findLikedIds(user.sub) };
   } catch (error) {
     console.error('Error fetching liked collection ids:', error);
     throw createError({ statusCode: 500, statusMessage: 'Internal Server Error' });
