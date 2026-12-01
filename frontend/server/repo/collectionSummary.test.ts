@@ -128,6 +128,20 @@ describe('list payloads', () => {
     expect(data[0]).not.toHaveProperty('repositoryUrls');
   });
 
+  it('CollectionLikeRepository.findLikedByUser hides private collections the liker does not own', async () => {
+    const { pool, query } = createPool([]);
+
+    await new CollectionLikeRepository(pool).findLikedByUser('u1');
+
+    const likeQueries = query.mock.calls
+      .map((c) => String(c[0]))
+      .filter((sql) => sql.includes('FROM "collectionLikes" cl'));
+    expect(likeQueries).toHaveLength(2);
+    for (const sql of likeQueries) {
+      expect(sql).toContain('c."isPrivate" = false OR c."ssoUserId" = cl."ssoUserId"');
+    }
+  });
+
   it('CollectionLikeRepository.findLikedIds selects only collection ids', async () => {
     const { pool, query } = createPool([
       { match: 'cl."collectionId"', rows: [{ id: 'c1' }, { id: 'c2' }] },
@@ -136,6 +150,9 @@ describe('list payloads', () => {
     const ids = await new CollectionLikeRepository(pool).findLikedIds('u1');
 
     expect(ids).toEqual(['c1', 'c2']);
+    expect(String(query.mock.calls[0]![0])).toContain(
+      'c."isPrivate" = false OR c."ssoUserId" = cl."ssoUserId"',
+    );
     expect(query).toHaveBeenCalledTimes(1);
     expect(String(query.mock.calls[0]![0])).not.toContain('LIMIT');
   });
