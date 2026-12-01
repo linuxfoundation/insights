@@ -9,7 +9,7 @@ import {
   defaultShouldDehydrateQuery,
 } from '@tanstack/vue-query';
 import type { NuxtApp } from 'nuxt/app';
-import { defineNuxtPlugin, useState } from 'nuxt/app';
+import { defineNuxtPlugin, useResponseHeader, useState } from 'nuxt/app';
 // Nuxt 3 app aliases
 
 export default defineNuxtPlugin((nuxt: NuxtApp) => {
@@ -46,6 +46,8 @@ export default defineNuxtPlugin((nuxt: NuxtApp) => {
   nuxt.vueApp.use(VueQueryPlugin, options);
 
   if (import.meta.server) {
+    const cacheControl = useResponseHeader('cache-control');
+
     // Dehydrate synchronously so the payload matches the rendered HTML. Awaiting in-flight queries
     // here hydrates them as settled over markup that was rendered as pending.
     nuxt.hooks.hook('app:rendered', () => {
@@ -74,6 +76,11 @@ export default defineNuxtPlugin((nuxt: NuxtApp) => {
           } as Error;
         }
       });
+
+      // A render with a failed query must not be stored in the shared page cache.
+      if (dehydratedState.queries.some((query) => query.state.status === 'error')) {
+        cacheControl.value = 'no-store';
+      }
 
       vueQueryState.value = dehydratedState;
       queryClient.clear();

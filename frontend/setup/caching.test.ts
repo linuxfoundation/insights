@@ -35,6 +35,18 @@ describe('caching configuration', () => {
     expect(rule?.prerender).toBe(false);
   });
 
+  test('keeps /api/image-proxy out of the redis route cache in production', async () => {
+    const cachingConfig = await loadCachingConfig('production');
+
+    expect(cachingConfig.routeRules['/api/image-proxy']?.cache).toBe(false);
+  });
+
+  test('gives the redis mount a default ttl so swr route-cache keys expire', async () => {
+    const cachingConfig = await loadCachingConfig('production');
+
+    expect(cachingConfig.nitro.storage.redis.ttl).toBeGreaterThan(0);
+  });
+
   test('applies no-cache headers to /api/auth/** so stale silent login hints are never reused', async () => {
     const cachingConfig = await loadCachingConfig('production');
     const rule = cachingConfig.routeRules['/api/auth/**'];
@@ -80,6 +92,20 @@ describe('caching configuration', () => {
 
     expect(nitroRules['/api/collection']?.cache).toBe(false);
     expect(nitroRules['/api/community/**']?.cache).toBe(false);
+  });
+
+  // Likes invalidate nothing, so every route that shows a like count must stay uncached.
+  test('never caches collection routes, which show like counts', async () => {
+    const { routeRules } = await loadCachingConfig('production');
+
+    for (const route of [
+      '/api/collection',
+      '/api/collection/**',
+      '/collection',
+      '/collection/**',
+    ]) {
+      expect(routeRules[route]?.cache).toBe(false);
+    }
   });
 
   test('disables prerender for all /api/** routes regardless of environment', async () => {

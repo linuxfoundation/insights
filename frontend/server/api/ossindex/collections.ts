@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { parsePaginationQuery } from '~~/server/utils/pagination';
 import type { Category } from '~~/types/category/category';
 import type { OSSIndexCategoryDetails } from '~~/types/ossindex/category';
 import type { OSSIndexCollectionTinybird } from '~~/types/ossindex/collection';
@@ -17,8 +18,10 @@ export default defineEventHandler(async (event): Promise<OSSIndexCategoryDetails
   const query = getQuery(event);
   const categorySlug: string = query?.categorySlug as string;
   const categoryGroupId: string = query?.categoryGroupId as string;
-  const page: number = query?.page ? +query.page || 0 : undefined;
-  const pageSize: number = query?.pageSize ? +query.pageSize || 10 : undefined;
+  // The category page omits pageSize to load the whole category, so only a given size is capped.
+  const parsed = parsePaginationQuery(query, { defaultPageSize: 10, maxPageSize: 100 });
+  const page = query?.page !== undefined ? parsed.page : undefined;
+  const pageSize = query?.pageSize !== undefined ? parsed.pageSize : undefined;
   let sort: string = query?.sort as string;
   sort = ['totalContributors', 'softwareValue'].includes(sort) ? sort : 'totalContributors';
 

@@ -4,6 +4,8 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
 
 import { fetchPipe } from '../../../clients/tinybird.js';
+import { collectionExists } from '../../../lib/collections-db.js';
+import { NotFoundError } from '../../../lib/errors.js';
 import {
   escapeLike,
   isEntryRow,
@@ -31,7 +33,8 @@ const Query = Type.Object({
   collectionSlug: Type.Optional(
     Type.String({
       description:
-        'Keeps entries that belong to the collection with this slug. Ranks stay those of the whole leaderboard.',
+        'Keeps entries that belong to the collection with this slug. Ranks stay those of the whole leaderboard. ' +
+        'An unknown or private collection returns 404.',
     }),
   ),
   ...PaginationQuery.properties,
@@ -62,6 +65,13 @@ const leaderboardRoutes: FastifyPluginAsyncTypebox = async (scope) => {
         params: Params,
         querystring: Query,
         response: { 200: Leaderboard },
+      },
+      // Runs ahead of the response cache read, so a private slug never reaches a cached filter.
+      preHandler: async (request) => {
+        const { collectionSlug } = request.query;
+        if (collectionSlug && !(await collectionExists(request, collectionSlug))) {
+          throw new NotFoundError('Collection not found');
+        }
       },
     },
     async (request) => {

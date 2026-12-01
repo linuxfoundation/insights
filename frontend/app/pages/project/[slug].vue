@@ -59,18 +59,15 @@ onServerPrefetch(async () => {
   // Watchers don't re-fire during SSR, so sync the store flag the client will hydrate with.
   isProjectLoading.value = isLoading.value;
   if (isError.value) {
-    // On rate limit, don't throw — let SWR serve stale cached content
-    const statusCode = (error.value as { statusCode?: number })?.statusCode;
-    if (statusCode === 429) {
-      return;
-    }
-
-    const statusMessage = error.value?.message || 'Project Not Found';
+    // Only a real 404 means "no such project"; throttling or a server error answers 503.
+    const notFound = (error.value as { statusCode?: number })?.statusCode === 404;
+    const statusCode = notFound ? 404 : 503;
+    const statusMessage = notFound ? error.value?.message || 'Project Not Found' : 'Service temporarily unavailable';
 
     if (import.meta.server) {
-      throw createError({ statusCode: 404, statusMessage });
+      throw createError({ statusCode, statusMessage });
     } else {
-      showError({ statusCode: 404, statusMessage });
+      showError({ statusCode, statusMessage });
     }
   }
   if (data.value) {
