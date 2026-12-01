@@ -3,6 +3,7 @@
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isGithubRepoUrl } from '~~/server/utils/security-repo';
 import {
   getTemporalClient,
   SECURITY_BEST_PRACTICES_TASK_QUEUE,
@@ -88,6 +89,13 @@ export default defineEventHandler(async (event): Promise<SecurityUpdateResponse 
       throw createError({
         statusCode: 400,
         statusMessage: 'Repository does not belong to this project',
+      });
+    }
+
+    if (!isGithubRepoUrl(body.repoUrl) || project.excludedRepositories?.includes(body.repoUrl)) {
+      throw createError({
+        statusCode: 400,
+        statusMessage: 'Security assessment is only available for included GitHub repositories',
       });
     }
 
