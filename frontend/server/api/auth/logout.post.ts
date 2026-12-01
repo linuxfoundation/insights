@@ -7,6 +7,7 @@ import type { H3Event } from 'h3';
 import { Pool } from 'pg';
 
 import { SecurityAuditRepository } from '../../repo/securityAudit.repo';
+import { flowCookieOptions, sessionCookieOptions } from '../../utils/auth-cookies';
 import { revokeRefreshToken } from '../../utils/auth-refresh';
 import { isValidRedirectUrl } from '../../utils/redirect';
 import { readBoundedJsonBody, readReturnTo } from '../../utils/request-body';
@@ -14,31 +15,14 @@ import { readBoundedJsonBody, readReturnTo } from '../../utils/request-body';
 const isProduction = process.env.NUXT_APP_ENV === 'production';
 const MAX_LOGOUT_BODY_BYTES = 4096;
 
-/**
- * Clears all insights auth cookies with the correct domain/secure options for the current
- * environment. In production, plain deleteCookie() is insufficient because the browser
- * requires the Set-Cookie attributes (domain, secure, path) to match the original cookie
- * exactly before it will honour a deletion. We therefore force-set each cookie to an empty
- * value with maxAge=0 so the browser always removes it.
- */
+// Set and clear options must match exactly, or the browser keeps the cookie.
 const clearAllAuthCookies = (event: H3Event) => {
-  const config = useRuntimeConfig();
-
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax' as const,
-    path: '/',
-    ...(isProduction && { domain: config.auth0CookieDomain }),
-    maxAge: 0,
-  };
+  const cookieOptions = { ...sessionCookieOptions(), maxAge: 0 };
 
   setCookie(event, 'insights_oidc_token', '', cookieOptions);
   setCookie(event, 'insights_refresh_token', '', cookieOptions);
-  // auth_pkce and auth_redirect_to are short-lived flow cookies — no explicit domain set,
-  // so plain deleteCookie is fine here.
-  deleteCookie(event, 'auth_pkce');
-  deleteCookie(event, 'auth_redirect_to');
+  deleteCookie(event, 'auth_pkce', flowCookieOptions);
+  deleteCookie(event, 'auth_redirect_to', flowCookieOptions);
 };
 
 export default defineEventHandler(async (event) => {

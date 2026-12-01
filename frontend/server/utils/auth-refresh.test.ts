@@ -145,7 +145,6 @@ describe('verifyOrRefreshOidcToken back-channel revocation', () => {
   ])(
     'sets and clears the session cookies for NUXT_APP_ENV=%s on domain %s',
     async (appEnv, domain) => {
-      // isProduction is read at import, so load a fresh copy under the env being tested.
       vi.stubEnv('NUXT_APP_ENV', appEnv);
       vi.resetModules();
       try {
@@ -170,7 +169,10 @@ describe('verifyOrRefreshOidcToken back-channel revocation', () => {
           ...vi.mocked(h3.deleteCookie).mock.calls.map(([, , cookieOptions]) => cookieOptions),
         ];
         expect(options).toHaveLength(4);
-        for (const cookieOptions of options) expect(cookieOptions?.domain).toBe(domain);
+        for (const cookieOptions of options) {
+          expect(cookieOptions?.domain).toBe(domain);
+          expect(cookieOptions?.secure).toBe(true);
+        }
       } finally {
         vi.unstubAllEnvs();
         vi.resetModules();

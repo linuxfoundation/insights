@@ -11,6 +11,7 @@ import { discovery, refreshTokenGrant, tokenRevocation } from 'openid-client';
 
 import type { DecodedIdToken, DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
+import { sessionCookieOptions } from './auth-cookies';
 import { isSessionRevoked } from './backchannel-logout';
 import {
   hasLfxInsightsPermission,
@@ -18,8 +19,6 @@ import {
   isRefreshCookiePayload,
   REFRESH_COOKIE_TYP,
 } from './jwt';
-
-const isProduction = process.env.NUXT_APP_ENV === 'production';
 
 export interface RefreshResult {
   oidcToken: string;
@@ -166,14 +165,8 @@ const callAuth0Refresh = async (session: RefreshSession): Promise<RawRefresh | n
 };
 
 const setRefreshedCookies = (event: H3Event, result: RawRefresh) => {
-  const config = useRuntimeConfig();
-
   const tokenCookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax' as const,
-    path: '/',
-    ...(isProduction && { domain: config.auth0CookieDomain }),
+    ...sessionCookieOptions(),
     maxAge: result.expiresIn,
   };
 
@@ -190,14 +183,7 @@ const setRefreshedCookies = (event: H3Event, result: RawRefresh) => {
 };
 
 const clearAuthCookies = (event: H3Event) => {
-  const config = useRuntimeConfig();
-  const cookieOptions = {
-    httpOnly: true,
-    secure: isProduction,
-    sameSite: 'lax' as const,
-    path: '/',
-    ...(isProduction && { domain: config.auth0CookieDomain }),
-  };
+  const cookieOptions = sessionCookieOptions();
   deleteCookie(event, 'insights_oidc_token', cookieOptions);
   deleteCookie(event, 'insights_refresh_token', cookieOptions);
 };

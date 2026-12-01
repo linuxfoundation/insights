@@ -170,7 +170,7 @@ describe('GET /api/auth/callback redirect target', () => {
     ['development', undefined],
     ['staging', undefined],
     ['production', 'insights.example'],
-  ])('sets the session cookies for NUXT_APP_ENV=%s on domain %s', async (appEnv, domain) => {
+  ])('sets Secure session cookies for NUXT_APP_ENV=%s on domain %s', async (appEnv, domain) => {
     vi.stubEnv('NUXT_APP_ENV', appEnv);
     const { authorizationCodeGrant } = await import('openid-client');
     vi.mocked(authorizationCodeGrant).mockResolvedValueOnce({
@@ -194,7 +194,10 @@ describe('GET /api/auth/callback redirect target', () => {
       'insights_oidc_token',
       'insights_refresh_token',
     ]);
-    for (const [, , , options] of sessionCookies) expect(options?.domain).toBe(domain);
+    for (const [, , , options] of sessionCookies) {
+      expect(options?.domain).toBe(domain);
+      expect(options?.secure).toBe(true);
+    }
   });
 
   it('appends auth=success to the original page after login', async () => {
