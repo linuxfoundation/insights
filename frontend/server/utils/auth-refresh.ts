@@ -81,7 +81,7 @@ export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
   try {
     // Short timeout: logout waits on this, and a slow Auth0 must not stall it.
     const authConfig = await discovery(
-      new URL(`https://${config.public.auth0Domain}`),
+      new URL(`https://${config.public.auth0Domain.replace(/^https?:\/\//, '')}`),
       config.public.auth0ClientId,
       undefined,
       undefined,

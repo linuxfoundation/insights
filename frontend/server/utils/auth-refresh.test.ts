@@ -4,7 +4,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { deleteCookie, getCookie, setCookie, type H3Event } from 'h3';
 import jwt from 'jsonwebtoken';
-import { refreshTokenGrant, tokenRevocation } from 'openid-client';
+import { discovery, refreshTokenGrant, tokenRevocation } from 'openid-client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { revokeRefreshToken, signRefreshCookie, verifyOrRefreshOidcToken } from './auth-refresh';
@@ -27,8 +27,10 @@ vi.mock('openid-client', () => ({
 vi.mock('jwt-decode', () => ({ jwtDecode: vi.fn(() => ({ sub: 'auth0|u', sid: 'sid-1' })) }));
 
 const secret = 'test-secret';
+const publicOverride = vi.hoisted(() => ({ value: undefined as object | undefined }));
 mockNuxtImport('useRuntimeConfig', (original) => () => ({
   ...original(),
+  ...(publicOverride.value && { public: publicOverride.value }),
   auth0ClientSecret: 'test-secret',
   auth0CookieDomain: 'insights.example',
   lfxAuth0TokenClaimGroupKey: 'claims',
@@ -251,6 +253,22 @@ describe('revokeRefreshToken', () => {
     expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'raw-rt', {
       token_type_hint: 'refresh_token',
     });
+  });
+
+  it('reaches the Auth0 host when the domain is configured with a scheme', async () => {
+    publicOverride.value = { auth0Domain: 'https://sso.example', auth0ClientId: 'client' };
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+
+    await revokeRefreshToken(event);
+    publicOverride.value = undefined;
+
+    expect(discovery).toHaveBeenCalledWith(
+      new URL('https://sso.example'),
+      'client',
+      undefined,
+      undefined,
+      { timeout: 5 },
+    );
   });
 
   it('does nothing without a refresh cookie', async () => {
