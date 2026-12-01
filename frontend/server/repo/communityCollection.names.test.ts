@@ -21,11 +21,8 @@ const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
   if (sql.includes('slug = $1') && sql.includes('IS DISTINCT FROM')) {
     return { rows: takenSlugs.includes(params[0] as string) ? [{}] : [] };
   }
-  if (sql.includes('SELECT name FROM collections')) {
-    return { rows: [{ name: currentName }] };
-  }
-  if (sql.includes('SELECT "ssoUserId" FROM collections')) {
-    return { rows: [{ ssoUserId: OWNER }] };
+  if (sql.includes('SELECT "ssoUserId"')) {
+    return { rows: [{ ssoUserId: OWNER, name: currentName, description: null, isPrivate: true }] };
   }
   if (sql.includes('INSERT INTO collections') || sql.includes('UPDATE collections')) {
     writes.push({ sql, params });
