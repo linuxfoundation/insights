@@ -24,6 +24,8 @@ const FORBIDDEN_FUNCTIONS =
 // Scalar helpers the model uses inside IN lists, e.g. IN (toYear(today()), toYear(today()) - 1).
 const IN_LIST_FUNCTIONS =
   /^(to[A-Z]\w*|today|yesterday|now|now64|lower|upper|concat|trim\w*|substring\w*|replace\w*|date\w*|add[A-Z]\w*|subtract[A-Z]\w*|if|coalesce|round|floor|ceil|abs|length)$/;
+const IN_LIST_KEYWORDS =
+  /^(NULL|TRUE|FALSE|INTERVAL|SECOND|MINUTE|HOUR|DAY|WEEK|MONTH|QUARTER|YEAR)$/i;
 // Operator and function forms of IN, which can take a table name as an argument.
 const IN_CALL = /\b(?:global)?(?:not)?(?:null)?in\s*\(/gi;
 // FROM inside these functions is part of the call syntax, not a table reference.
@@ -230,12 +232,11 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
         name = name.slice(1, -1).trim();
       }
       if (/^(SELECT|WITH)\b/i.test(name)) continue;
-      const call = /^([A-Za-z_]\w*)\s*\(/.exec(name);
-      if (call && !IN_LIST_FUNCTIONS.test(call[1]!)) {
-        reject(`IN with ${call[1]}() is not allowed, list values or use a subquery`);
-      }
-      if (/^[A-Za-z_][\w.]*$/.test(name) && !isCteReference(name, m.index!)) {
-        reject(`IN with ${name} is not allowed, list values or use a subquery`);
+      // Anything else must be built from literals and allowed scalar helpers only.
+      for (const token of name.matchAll(/\b[A-Za-z_][\w.]*/g)) {
+        const isCall = /^\s*\(/.test(name.slice(token.index! + token[0].length));
+        const ok = isCall ? IN_LIST_FUNCTIONS.test(token[0]) : IN_LIST_KEYWORDS.test(token[0]);
+        if (!ok) reject(`IN with ${token[0]} is not allowed, list values or use a subquery`);
       }
     }
   }

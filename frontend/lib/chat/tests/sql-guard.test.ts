@@ -59,7 +59,7 @@ describe('buildScopedCopilotSql', () => {
   it('accepts scalar helpers and subqueries inside IN lists', () => {
     const out = scoped(
       'SELECT count() FROM issues_analyzed WHERE toYear(openedAt) IN (toYear(today()), toYear(today()) - 1) ' +
-        'AND id IN ((SELECT id FROM issues_analyzed))',
+        "AND id IN ((SELECT id FROM issues_analyzed)) AND state IN ('open', NULL) AND 2 IN (1e5, -1, 2.5)",
     );
     expect(out.match(/WHERE segmentId = /g)).toHaveLength(2);
   });
@@ -152,6 +152,10 @@ describe('buildScopedCopilotSql', () => {
     ],
     ['unbalanced parentheses', 'SELECT (1 FROM activityTypes'],
     ['an unterminated string', "SELECT 'x FROM members_sorted"],
+    [
+      'a column expression in an IN list',
+      'SELECT * FROM activityTypes WHERE 1 IN (1 + members_sorted)',
+    ],
     [
       'a triply parenthesized table after IN',
       'SELECT * FROM activityTypes WHERE id IN (((issues_analyzed)))',
