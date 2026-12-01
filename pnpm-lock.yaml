@@ -336,6 +336,9 @@ importers:
       slugify:
         specifier: ^1.6.9
         version: 1.6.9
+      unstorage:
+        specifier: 1.17.6
+        version: 1.17.6(@azure/identity@4.13.0)(@azure/storage-blob@12.26.0)(aws4fetch@1.0.20)(db0@0.3.4)(ioredis@5.11.1)
       vitepress:
         specifier: ^1.6.4
         version: 1.6.4(@algolia/client-search@5.57.0)(@types/node@26.4.1)(@types/react@18.3.23)(axios@1.20.0)(change-case@5.4.4)(fuse.js@7.5.0)(jwt-decode@4.0.0)(lightningcss@1.33.0)(postcss@8.5.33)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(sass-embedded@1.104.0)(sass@1.104.0)(search-insights@2.17.3)(terser@5.51.2)(typescript@6.0.3)

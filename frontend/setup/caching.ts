@@ -5,10 +5,6 @@ import { createRequire } from 'node:module';
 const longCache = 86400; // 1 day in seconds
 const shortCache = 3600; // 1 hour in seconds
 
-const redisUrl = process.env.NUXT_REDIS_URL || '';
-
-const cacheMountTtl = 60 * 60 * 24 * 3;
-
 // satori >=0.33 shapes text with harfbuzzjs, whose emscripten glue loads hb.wasm through a
 // computed path (locateFile) that the file tracer cannot follow, so the production server 500s
 // on every OG render with ENOENT hb.wasm. Resolve the file through satori's own dependency
@@ -131,26 +127,5 @@ export default {
   nitro: {
     externals,
     rollupConfig: { external: manuallyTracedPackages },
-    storage: {
-      redis: {
-        driver: 'redis',
-        url: redisUrl,
-        // Nitro sets no expiry on swr route-cache writes; writers with their own ttl keep it.
-        ttl: cacheMountTtl,
-      },
-      // Nitro's default cache base (`/cache/**`) is unmounted, so it falls back to an
-      // in-memory driver that nuxt-og-image fills with rendered images and never evicts.
-      // Mounting it on Redis moves that store off the heap, with a ttl to bound it there.
-      ...(redisUrl
-        ? {
-            cache: {
-              driver: 'redis',
-              url: redisUrl,
-              base: 'nitro-cache',
-              ttl: cacheMountTtl,
-            },
-          }
-        : {}),
-    },
   },
 };
