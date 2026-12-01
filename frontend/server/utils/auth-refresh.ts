@@ -34,7 +34,7 @@ interface RawRefresh {
 
 interface RefreshSession {
   rt: string;
-  sub?: string;
+  sub: string;
   sid?: string;
   auth_time?: number;
 }
@@ -52,27 +52,29 @@ export const signRefreshCookie = (session: RefreshSession) =>
     expiresIn: 60 * 60 * 24 * 30,
   });
 
-// Cookies set before the session was attached hold the raw Auth0 token.
-const readRefreshCookie = (value: string): RefreshSession => {
+// Only a verified, unexpired wrapper counts; anything else is not a refresh cookie.
+const readRefreshCookie = (value: string): RefreshSession | null => {
   try {
     const payload = jwt.verify(value, refreshCookieKey(), { algorithms: ['HS256'] });
     if (
       typeof payload === 'object' &&
       isRefreshCookiePayload(payload) &&
-      typeof payload.rt === 'string'
+      typeof payload.rt === 'string' &&
+      typeof payload.sub === 'string'
     ) {
       return payload as RefreshSession;
     }
   } catch {
-    // Legacy raw token.
+    // Bad signature, wrong key or expired.
   }
-  return { rt: value };
+  return null;
 };
 
 // Revokes the Auth0 refresh token held in the cookie, so a copied cookie is dead at Auth0 too.
 export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
   const refreshCookie = getCookie(event, 'insights_refresh_token');
-  if (!refreshCookie) {
+  const session = refreshCookie && readRefreshCookie(refreshCookie);
+  if (!session) {
     return;
   }
 
@@ -86,7 +88,7 @@ export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
       undefined,
       { timeout: 5 },
     );
-    await tokenRevocation(authConfig, readRefreshCookie(refreshCookie).rt, {
+    await tokenRevocation(authConfig, session.rt, {
       token_type_hint: 'refresh_token',
     });
   } catch (error) {
@@ -121,6 +123,16 @@ const callAuth0Refresh = async (session: RefreshSession): Promise<RawRefresh | n
     }
 
     const decodedIdToken = jwtDecode(tokenResponse.id_token) as DecodedIdToken;
+    if (decodedIdToken.sub !== session.sub) {
+      console.error('Refresh token grant returned an id_token for another subject');
+      return null;
+    }
+    // Without a sid no back-channel logout could ever match this session.
+    const sid = session.sid ?? (decodedIdToken.sid as string | undefined);
+    if (!sid) {
+      console.error('Refresh has no session id to bind to');
+      return null;
+    }
     const claims = decodedIdToken[config.lfxAuth0TokenClaimGroupKey];
     const expiresIn = tokenResponse.expires_in || 86400;
 
@@ -131,8 +143,9 @@ const callAuth0Refresh = async (session: RefreshSession): Promise<RawRefresh | n
       picture: decodedIdToken.picture,
       email_verified: decodedIdToken.email_verified,
       updated_at: decodedIdToken.updated_at,
-      sid: session.sid ?? (decodedIdToken.sid as string | undefined),
-      auth_time: session.auth_time ?? (decodedIdToken.auth_time as number | undefined),
+      // Keep the login's sid and auth_time so revocations keyed on them keep matching.
+      sid,
+      auth_time: session.auth_time,
       iss: config.public.auth0Domain,
       iat: Math.floor(Date.now() / 1000),
       exp: Math.floor(Date.now() / 1000) + expiresIn,
@@ -199,12 +212,14 @@ export const refreshOidcToken = async (event: H3Event): Promise<RefreshResult | 
     return null;
   }
 
-  const session = readRefreshCookie(refreshCookie);
-  const { rt, sub, sid, auth_time } = session;
-  if (sub && (await isSessionRevoked({ sub, sid, auth_time }))) {
+  const parsed = readRefreshCookie(refreshCookie);
+  // Unknown login time counts as older than any account-wide logout.
+  const session = parsed && { ...parsed, auth_time: parsed.auth_time ?? 0 };
+  if (!session || (await isSessionRevoked(session))) {
     clearAuthCookies(event);
     return null;
   }
+  const { rt } = session;
 
   let promise = inFlightRefreshes.get(rt);
   if (!promise) {
