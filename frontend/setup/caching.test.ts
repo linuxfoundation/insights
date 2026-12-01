@@ -82,6 +82,20 @@ describe('caching configuration', () => {
     expect(nitroRules['/api/community/**']?.cache).toBe(false);
   });
 
+  // Likes invalidate nothing, so every route that shows a like count must stay uncached.
+  test('never caches collection routes, which show like counts', async () => {
+    const { routeRules } = await loadCachingConfig('production');
+
+    for (const route of [
+      '/api/collection',
+      '/api/collection/**',
+      '/collection',
+      '/collection/**',
+    ]) {
+      expect(routeRules[route]?.cache).toBe(false);
+    }
+  });
+
   test('disables prerender for all /api/** routes regardless of environment', async () => {
     const prod = await loadCachingConfig('production');
     expect(prod.routeRules['/api/**']?.prerender).toBe(false);
