@@ -122,7 +122,12 @@ async function getSearchVolumeFromKE(
 ): Promise<KEResults> {
   const apiResponse = await getSearchVolume(keywords);
 
-  if (!apiResponse || !apiResponse.data) {
+  // A failed request fails the page, so a run where every request failed still throws.
+  if (!apiResponse) {
+    throw new Error('Keywords Everywhere request failed');
+  }
+
+  if (!apiResponse.data) {
     console.log(
       'Failed to get data from Keywords Everywhere API. Returning current results (mostly empty).',
     );

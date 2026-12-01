@@ -100,3 +100,18 @@ test('a failing page is skipped and later pages are still stored', async () => {
     ['p-constructor'],
   );
 });
+
+test('the run fails when every Keywords Everywhere request fails', async () => {
+  mock.method(globalThis, 'fetch', async (input: string | URL | Request) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.includes('/v0/pipes/projects_list.json')) {
+      const params = new URL(url).searchParams;
+      if (params.get('count') === 'true') return jsonResponse({ data: [{ 'count(id)': 5 }] });
+      return jsonResponse({ data: params.get('page') === '0' ? projects : [] });
+    }
+    return new Response('unavailable', { status: 503 });
+  });
+
+  await assert.rejects(updateSearchVolume(fakeDb(), {}), /All 1 search volume batches failed/);
+  assert.equal(inserted.length, 0);
+});
