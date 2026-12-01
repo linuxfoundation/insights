@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, it, expect } from 'vitest';
 
-import { toHttpUrl } from '../url';
+import { toHttpUrl, toImageProxySrc } from '../url';
 
 describe('toHttpUrl', () => {
   it('keeps http and https URLs as given', () => {
@@ -41,5 +41,19 @@ describe('toHttpUrl', () => {
     expect(toHttpUrl(null)).toBeNull();
     expect(toHttpUrl(undefined)).toBeNull();
     expect(toHttpUrl(42)).toBeNull();
+  });
+});
+
+describe('toImageProxySrc', () => {
+  it('wraps http(s) URLs in the image proxy path', () => {
+    expect(toImageProxySrc('https://cdn.example.org/logo.png?v=1')).toBe(
+      '/api/image-proxy?url=https%3A%2F%2Fcdn.example.org%2Flogo.png%3Fv%3D1',
+    );
+  });
+
+  it('returns an empty string for non-web or missing values', () => {
+    expect(toImageProxySrc('file:///etc/passwd')).toBe('');
+    expect(toImageProxySrc('')).toBe('');
+    expect(toImageProxySrc(undefined)).toBe('');
   });
 });

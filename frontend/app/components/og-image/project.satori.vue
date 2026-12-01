@@ -29,8 +29,8 @@ SPDX-License-Identifier: MIT
         "
       >
         <img
-          v-if="projectLogo"
-          :src="projectLogo"
+          v-if="projectLogoSrc"
+          :src="projectLogoSrc"
           alt="Project logo"
           style="width: 100%; height: 100%; object-fit: contain"
         />
@@ -156,8 +156,8 @@ SPDX-License-Identifier: MIT
       "
     >
       <img
-        v-if="projectLogo"
-        :src="projectLogo"
+        v-if="projectLogoSrc"
+        :src="projectLogoSrc"
         alt="Project logo"
         :width="140"
         :height="140"
@@ -183,6 +183,7 @@ SPDX-License-Identifier: MIT
 import { computed } from 'vue';
 
 import badgeConfigs, { getBadgeTierFromPercentile } from '~/components/modules/badges/config/badge.config';
+import { fetchOgImageLogo } from '~/components/shared/utils/og-image-logo';
 import type { Leaderboard } from '~~/types/leaderboard/leaderboard';
 import type { Pagination } from '~~/types/shared/pagination';
 
@@ -222,6 +223,8 @@ const { data: leaderboardData } = await useAsyncData(
   },
   { default: () => emptyLeaderboard },
 );
+
+const projectLogoSrc = await fetchOgImageLogo(props.projectLogo);
 
 // Find the specific leaderboard entry for this badge
 const leaderboardEntry = computed(() => {
