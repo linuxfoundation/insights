@@ -43,5 +43,6 @@ describe('ChatRepository ownership scoping', () => {
 
     expect(other).toBe(true);
     expect(query.mock.calls[0][0]).toMatch(/created_by <> \$2/);
+    expect(query.mock.calls[0][1]).toEqual(['c1', 'me@x.org']);
   });
 });
