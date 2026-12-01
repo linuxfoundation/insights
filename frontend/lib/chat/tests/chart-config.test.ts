@@ -126,7 +126,11 @@ describe('generateChartConfig', () => {
       'commits per month',
     );
 
-    expect(mockGenerateObject).toHaveBeenCalled();
+    expect(mockGenerateObject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerOptions: { bedrock: { structuredOutputMode: 'jsonTool' } },
+      }),
+    );
     expect(config?.color).toEqual(['#000']);
     expect(config?.xAxis).toEqual({ type: 'category', name: html, axisLabel: {} });
     expect(JSON.stringify(config)).not.toMatch(/formatter|rich|link|triggerEvent/);

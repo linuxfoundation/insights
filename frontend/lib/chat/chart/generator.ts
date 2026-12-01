@@ -47,6 +47,9 @@ const chartColors = {
 };
 const model = bedrock('us.anthropic.claude-opus-4-6-v1');
 
+// Bedrock's native structured output caps a schema at 24 optional fields; the chart schema has more.
+const providerOptions = { bedrock: { structuredOutputMode: 'jsonTool' as const } };
+
 export async function generateChartConfig(
   results: Result[],
   userQuery: string,
@@ -73,6 +76,7 @@ export async function generateChartConfig(
           ### END USER QUESTION`,
       prompt: createChartGenerationPrompt(dataProfile, normalizedResults, userQuery),
       temperature: 0.1,
+      providerOptions,
     });
 
     const { chartConfig, dataMapping } = object;
@@ -145,6 +149,7 @@ export async function modifyChartConfig(
         userRequest,
       ),
       temperature: 0.1,
+      providerOptions,
     });
 
     const { chartConfig, dataMapping } = newConfig;
