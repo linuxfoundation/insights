@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
-import { paginationTotal, paginationHasMore } from '~~/server/utils/pagination';
+import {
+  paginationTotal,
+  paginationHasMore,
+  parseCappedInteger,
+  parsePaginationQuery,
+} from '~~/server/utils/pagination';
 import { Leaderboard, LeaderboardTinybird } from '~~/types/leaderboard/leaderboard';
 import { Pagination } from '~~/types/shared/pagination';
 
 export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>> => {
   const query = getQuery(event);
 
-  const page: number = (query.page as number) || 0;
-  const pageSize: number = (query.pageSize as number) || 20;
-  const maxRank: number | undefined = (query.maxRank as number) || undefined;
+  const { page, pageSize } = parsePaginationQuery(query, { defaultPageSize: 20, maxPageSize: 100 });
+  // leaderboards.pipe drops its LIMIT when maxRank is set, so the rank cap bounds the result.
+  const maxRank = parseCappedInteger(query.maxRank, 10);
   const slug: string | undefined = (query.slug as string) || undefined;
   const search: string | undefined = (query.search as string) || undefined;
   const collectionSlug: string | undefined = (query.collectionSlug as string) || undefined;
