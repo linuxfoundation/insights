@@ -9,15 +9,17 @@ import type { RateLimiterConfig } from '../server/types/rate-limiter';
  * Configuration for rate limiting rules here.
  * Rules are evaluated in order; the first matching rule wins.
  */
+const defaultLimit = {
+  maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_MAX_REQUESTS || '200'),
+  windowSeconds: parseInt(process.env.NUXT_RATE_LIMITER_WINDOW_SECONDS || '60'),
+};
+
 const rateLimiterConfig: RateLimiterConfig = {
   // Enable or disable the rate limiter globally
   enabled: true,
 
   // Default rate limit for routes not matching any specific rule
-  defaultLimit: {
-    maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_MAX_REQUESTS || '200'),
-    windowSeconds: parseInt(process.env.NUXT_RATE_LIMITER_WINDOW_SECONDS || '60'),
-  },
+  defaultLimit,
 
   // Secret used for hashing IPs for GDPR compliance
   secret: process.env.NUXT_RATE_LIMITER_SECRET || 'this is a random secret string for hashing ips',
@@ -52,6 +54,11 @@ const rateLimiterConfig: RateLimiterConfig = {
       windowSeconds: 60, // stricter than the default limit to blunt bot-driven OG image render load
     },
     {
+      route: '/api/community/list',
+      methods: ['GET'],
+      ...defaultLimit, // one bucket per client however the filters in the query vary
+    },
+    {
       route: '/api/image-proxy',
       methods: ['GET'],
       maxRequests: 60,
@@ -73,7 +80,9 @@ const rateLimiterConfig: RateLimiterConfig = {
       methods: ['POST'],
     },
     {
+      // Webhook deliveries only; reads like /api/community/list use the default limit.
       route: '/api/community/*',
+      methods: ['POST'],
     },
     {
       route: '/api/badge/*',
