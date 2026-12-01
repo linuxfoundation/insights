@@ -12,20 +12,31 @@ const MENTION_BODY_PROFILE = {
 
 const TEXT_NODE = 3;
 
-// Cuts visible text to the budget inside the sanitized DOM; returns the budget left.
-const truncateText = (node: Node, budget: number): number => {
-  for (const child of Array.from(node.childNodes)) {
-    if (budget <= 0) {
-      child.remove();
-    } else if (child.nodeType === TEXT_NODE) {
-      const chars = Array.from(child.textContent ?? '');
-      if (chars.length > budget) child.textContent = `${chars.slice(0, budget).join('')}...`;
-      budget -= chars.length;
-    } else {
-      budget = truncateText(child, budget);
+// Cuts visible text to the budget inside the sanitized DOM and marks the cut with "...".
+const truncateText = (root: Node, maxLength: number) => {
+  let budget = maxLength;
+  let lastKept: Node | null = null;
+  let marked = false;
+  const walk = (node: Node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (budget <= 0) {
+        if (!marked && lastKept) lastKept.textContent += '...';
+        marked = true;
+        child.remove();
+      } else if (child.nodeType === TEXT_NODE) {
+        const chars = Array.from(child.textContent ?? '');
+        if (chars.length > budget) {
+          child.textContent = `${chars.slice(0, budget).join('')}...`;
+          marked = true;
+        }
+        budget -= chars.length;
+        lastKept = child;
+      } else {
+        walk(child);
+      }
     }
-  }
-  return budget;
+  };
+  walk(root);
 };
 
 export const renderMentionBody = (body: string | null | undefined, maxLength: number): string => {

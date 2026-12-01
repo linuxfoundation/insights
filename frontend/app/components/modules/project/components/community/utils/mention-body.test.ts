@@ -51,6 +51,13 @@ describe('renderMentionBody', () => {
     ).toBe('link real text');
   });
 
+  it('marks a cut that lands exactly on a node boundary', () => {
+    expect(renderMentionBody('<p>abc<strong>def</strong></p>', 3)).toBe('<p>abc...</p>');
+    expect(renderMentionBody('<p>abc<strong>def</strong></p>', 6)).toBe(
+      '<p>abc<strong>def</strong></p>',
+    );
+  });
+
   it('cuts on characters, not UTF-16 units or entities', () => {
     expect(renderMentionBody('a &amp; b', 3)).toBe('a &amp;...');
     expect(renderMentionBody('🚀🚀🚀', 2)).toBe('🚀🚀...');

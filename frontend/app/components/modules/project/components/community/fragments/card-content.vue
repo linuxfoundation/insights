@@ -20,11 +20,11 @@ SPDX-License-Identifier: MIT
             >
               {{ mention.title }}
             </p>
-            <p
+            <div
               class="text-sm leading-6 text-black whitespace-pre-wrap xl:break-normal break-all md:block hidden"
               v-html="renderMentionBody(mention.body, 300)"
             />
-            <p
+            <div
               class="text-sm leading-6 text-black whitespace-pre-wrap md:hidden block"
               v-html="renderMentionBody(mention.body, 150)"
             />
