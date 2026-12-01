@@ -6,6 +6,7 @@ import { Pool } from 'pg';
 import { generateChartConfig, modifyChartConfig } from '../../../lib/chat/chart/generator';
 import { Result, Config, DataMapping } from '../../../lib/chat/chart/types';
 import { ChatRepository } from '../../repo/chat.repo';
+import { assertConversationOwner } from '../../utils/chat-conversation';
 import { enforceChatQuota } from '../../utils/chat-quota';
 import {
   chartRequestSchema,
@@ -18,13 +19,17 @@ export const maxDuration = 30;
 // Helper function to get router reasoning from conversation
 async function getRouterReasoningFromConversation(
   pool: Pool,
+  userEmail: string,
   conversationId?: string,
 ): Promise<string | undefined> {
   if (!conversationId) return undefined;
 
   try {
     const chatRepo = new ChatRepository(pool);
-    const latestResponse = await chatRepo.getLatestChatResponseByConversation(conversationId);
+    const latestResponse = await chatRepo.getLatestChatResponseByConversation(
+      conversationId,
+      userEmail,
+    );
 
     return latestResponse?.routerReason || undefined;
   } catch (error) {
@@ -48,9 +53,14 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
 
     await enforceChatQuota(event, 'chart');
 
+    const insightsDbPool = event.context.insightsDbPool as Pool;
+    const userEmail = event.context.user.email;
+    await assertConversationOwner(insightsDbPool, userEmail, conversationId);
+
     // Get router reasoning from conversation
     const routerReasoning = await getRouterReasoningFromConversation(
-      event.context.insightsDbPool as Pool,
+      insightsDbPool,
+      userEmail,
       conversationId,
     );
 

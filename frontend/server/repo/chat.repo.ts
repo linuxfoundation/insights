@@ -209,46 +209,61 @@ export class ChatRepository {
     }
   }
 
-  async updateChatFeedback(chatResponseId: string, feedback: number | null): Promise<boolean> {
+  async updateChatFeedback(
+    chatResponseId: string,
+    feedback: number | null,
+    userEmail: string,
+  ): Promise<boolean> {
     const query = `
       UPDATE chat_responses 
       SET feedback = $1 
-      WHERE id = $2
+      WHERE id = $2 AND created_by = $3
     `;
 
-    const result = await this.pool.query(query, [feedback, chatResponseId]);
+    const result = await this.pool.query(query, [feedback, chatResponseId, userEmail]);
     return (result?.rowCount || 0) > 0;
   }
 
-  async getChatResponse(chatResponseId: string): Promise<ChatResponse | null> {
+  async isConversationOwnedByOtherUser(
+    conversationId: string,
+    userEmail: string,
+  ): Promise<boolean> {
     const query = `
-      SELECT * FROM chat_responses WHERE id = $1
+      SELECT EXISTS (
+        SELECT 1 FROM chat_responses WHERE conversation_id = $1 AND created_by <> $2
+      ) AS "exists"
     `;
 
-    const result = await this.pool.query(query, [chatResponseId]);
-    return result.rows.length > 0 ? result.rows[0] : null;
+    const result = await this.pool.query(query, [conversationId, userEmail]);
+    return result.rows[0]?.exists === true;
   }
 
-  async getLatestChatResponseByConversation(conversationId: string): Promise<ChatResponse | null> {
+  async getLatestChatResponseByConversation(
+    conversationId: string,
+    userEmail: string,
+  ): Promise<ChatResponse | null> {
     const query = `
       SELECT * FROM chat_responses
-      WHERE conversation_id = $1
+      WHERE conversation_id = $1 AND created_by = $2
       ORDER BY created_at DESC
       LIMIT 1
     `;
 
-    const result = await this.pool.query(query, [conversationId]);
+    const result = await this.pool.query(query, [conversationId, userEmail]);
     return result.rows.length > 0 ? result.rows[0] : null;
   }
 
-  async getChatResponsesByConversation(conversationId: string): Promise<IChatResponseDb[]> {
+  async getChatResponsesByConversation(
+    conversationId: string,
+    userEmail: string,
+  ): Promise<IChatResponseDb[]> {
     const query = `
       SELECT * FROM chat_responses
-      WHERE conversation_id = $1
+      WHERE conversation_id = $1 AND created_by = $2
       ORDER BY created_at ASC
     `;
 
-    const result = await this.pool.query(query, [conversationId]);
+    const result = await this.pool.query(query, [conversationId, userEmail]);
     return result.rows;
   }
 }

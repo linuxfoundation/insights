@@ -6,6 +6,7 @@ import type { Pool } from 'pg';
 
 import { DataCopilot } from '~~/lib/chat/data-copilot';
 import { InsightsProjectsRepository } from '~~/server/repo/insightsProjects.repo';
+import { assertConversationOwner } from '~~/server/utils/chat-conversation';
 import { enforceChatQuota } from '~~/server/utils/chat-quota';
 import {
   MAX_CHAT_QUESTION_LENGTH,
@@ -46,6 +47,9 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
 
     const insightsDbPool = event.context.insightsDbPool as Pool;
     const cmDbPool = event.context.cmDbPool as Pool;
+    const userEmail = event.context.user.email;
+
+    await assertConversationOwner(insightsDbPool, userEmail, conversationId);
 
     let segmentId = '';
 
@@ -74,7 +78,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
           parameters,
           conversationId: finalConversationId,
           insightsDbPool,
-          userEmail: event.context.user.email,
+          userEmail,
           dataStream: writer,
         });
       },
