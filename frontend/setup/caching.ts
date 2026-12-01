@@ -84,6 +84,8 @@ export default {
     ...(process.env.NUXT_APP_ENV === 'production'
       ? {
           '/api/health': { cache: false },
+          // Anonymous callers choose both the image and the cache key; browsers cache it instead.
+          '/api/image-proxy': { cache: false },
           '/api/events': { cache: false },
           '/api/chat/**': { cache: false },
           '/api/health/live': { cache: false },
@@ -133,6 +135,8 @@ export default {
       redis: {
         driver: 'redis',
         url: redisUrl,
+        // Nitro sets no expiry on swr route-cache writes; writers with their own ttl keep it.
+        ttl: cacheMountTtl,
       },
       // Nitro's default cache base (`/cache/**`) is unmounted, so it falls back to an
       // in-memory driver that nuxt-og-image fills with rendered images and never evicts.

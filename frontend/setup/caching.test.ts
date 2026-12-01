@@ -35,6 +35,18 @@ describe('caching configuration', () => {
     expect(rule?.prerender).toBe(false);
   });
 
+  test('keeps /api/image-proxy out of the redis route cache in production', async () => {
+    const cachingConfig = await loadCachingConfig('production');
+
+    expect(cachingConfig.routeRules['/api/image-proxy']?.cache).toBe(false);
+  });
+
+  test('gives the redis mount a default ttl so swr route-cache keys expire', async () => {
+    const cachingConfig = await loadCachingConfig('production');
+
+    expect(cachingConfig.nitro.storage.redis.ttl).toBeGreaterThan(0);
+  });
+
   test('applies no-cache headers to /api/auth/** so stale silent login hints are never reused', async () => {
     const cachingConfig = await loadCachingConfig('production');
     const rule = cachingConfig.routeRules['/api/auth/**'];
