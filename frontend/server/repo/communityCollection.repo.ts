@@ -52,6 +52,9 @@ export class CommunityCollectionRepository {
     try {
       await client.query('BEGIN');
 
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('collections:' || $1))`, [
+        input.ssoUserId,
+      ]);
       const countResult = await client.query(
         `SELECT COUNT(*)::int AS total FROM collections WHERE "ssoUserId" = $1 AND "deletedAt" IS NULL`,
         [input.ssoUserId],
@@ -574,6 +577,11 @@ export class CommunityCollectionRepository {
     const uniqueIds = [...new Set(insightsProjectIds)];
     if (uniqueIds.length === 0) return;
 
+    await this.assertProjectsExist(client, uniqueIds);
+    await this.insertProjects(client, collectionId, uniqueIds);
+  }
+
+  private async assertProjectsExist(client: PoolClient, uniqueIds: string[]): Promise<void> {
     // Validate that all project IDs exist in the insightsProjects table
     const projectResult = await client.query(
       `SELECT id FROM "insightsProjects" WHERE id = ANY($1) AND "deletedAt" IS NULL`,
@@ -599,13 +607,44 @@ export class CommunityCollectionRepository {
         },
       });
     }
+  }
 
-    const values = uniqueIds.map((_, i) => `($1, $${i + 2}, false)`).join(', ');
+  private async insertProjects(
+    client: PoolClient,
+    collectionId: string,
+    projectIds: string[],
+  ): Promise<void> {
+    if (projectIds.length === 0) return;
+
+    const values = projectIds.map((_, i) => `($1, $${i + 2}, false)`).join(', ');
 
     await client.query(
       `INSERT INTO "collectionsInsightsProjects" ("collectionId", "insightsProjectId", starred) VALUES ${values}`,
-      [collectionId, ...uniqueIds],
+      [collectionId, ...projectIds],
     );
+  }
+
+  // Brings back the latest soft-deleted row per item instead of inserting a new one.
+  private async reviveMembers(
+    client: PoolClient,
+    table: 'collectionsInsightsProjects' | 'collectionsRepositories',
+    column: 'insightsProjectId' | 'repoId',
+    collectionId: string,
+    ids: string[],
+  ): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+
+    const result = await client.query(
+      `UPDATE "${table}" SET "deletedAt" = NULL, "updatedAt" = NOW()
+       WHERE id IN (
+         SELECT DISTINCT ON ("${column}") id FROM "${table}"
+         WHERE "collectionId" = $1 AND "${column}" = ANY($2) AND "deletedAt" IS NOT NULL
+         ORDER BY "${column}", "deletedAt" DESC
+       )
+       RETURNING "${column}"`,
+      [collectionId, ids],
+    );
+    return new Set(result.rows.map((r: Record<string, string>) => r[column]));
   }
 
   private async disconnectProjects(client: PoolClient, collectionId: string): Promise<void> {
@@ -698,10 +737,21 @@ export class CommunityCollectionRepository {
     const kept = new Set(
       active.rows.map((r: { insightsProjectId: string }) => r.insightsProjectId),
     );
-    await this.connectProjects(
+    const added = wanted.filter((id) => !kept.has(id));
+    if (added.length === 0) return;
+
+    await this.assertProjectsExist(client, added);
+    const revived = await this.reviveMembers(
+      client,
+      'collectionsInsightsProjects',
+      'insightsProjectId',
+      collectionId,
+      added,
+    );
+    await this.insertProjects(
       client,
       collectionId,
-      wanted.filter((id) => !kept.has(id)),
+      added.filter((id) => !revived.has(id)),
     );
   }
 
@@ -721,10 +771,18 @@ export class CommunityCollectionRepository {
       [collectionId],
     );
     const kept = new Set(active.rows.map((r: { repoId: string }) => r.repoId));
+    const added = wanted.filter((id) => !kept.has(id));
+    const revived = await this.reviveMembers(
+      client,
+      'collectionsRepositories',
+      'repoId',
+      collectionId,
+      added,
+    );
     await this.insertRepositories(
       client,
       collectionId,
-      wanted.filter((id) => !kept.has(id)),
+      added.filter((id) => !revived.has(id)),
     );
   }
 

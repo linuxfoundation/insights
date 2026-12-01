@@ -42,8 +42,22 @@ function createDb(collectionCount = 0) {
       const urls = (params[0] as string[]).filter((u) => knownRepos[u]);
       return { rows: urls.map((url) => ({ id: knownRepos[url], url })) };
     }
+    if (sql.startsWith('UPDATE "collections') && sql.includes('"deletedAt" = NULL')) {
+      const ids = params[1] as string[];
+      const revived: Record<string, string>[] = [];
+      for (const id of ids) {
+        const row = table
+          .filter((r) => r.collectionId === params[0] && r.id === id && r.deletedAt)
+          .at(-1);
+        if (row) {
+          row.deletedAt = null;
+          revived.push({ [idCol]: id });
+        }
+      }
+      return { rows: revived };
+    }
     if (sql.startsWith('UPDATE "collections')) {
-      const wanted = params[1] as string[];
+      const wanted = (params[1] as string[] | undefined) ?? [];
       for (const r of table) {
         if (r.collectionId === params[0] && !r.deletedAt && !wanted.includes(r.id)) {
           r.deletedAt = new Date();
@@ -84,6 +98,21 @@ function createDb(collectionCount = 0) {
 }
 
 describe('community collection membership writes', () => {
+  it('reuses soft-deleted rows when updates alternate between two sets', async () => {
+    const { repo, projects, repos, active } = createDb();
+    const a = { projects: ['p1', 'p2'], repositoryUrls: ['u1'] };
+    const b = { projects: ['p3', 'p4'], repositoryUrls: ['u2'] };
+
+    for (const input of [a, b, a, b, a]) {
+      await repo.update('c1', 'u', input);
+    }
+
+    expect(projects).toHaveLength(4);
+    expect(repos).toHaveLength(2);
+    expect(active(projects)).toEqual(['p1', 'p2']);
+    expect(active(repos)).toEqual(['r1']);
+  });
+
   it('does not add rows when the same update is repeated', async () => {
     const { repo, projects, repos } = createDb();
     const input = { projects: ['p1', 'p2'], repositoryUrls: ['u1', 'u2'] };
