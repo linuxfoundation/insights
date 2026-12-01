@@ -7,7 +7,7 @@ import jwt from 'jsonwebtoken';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { signRefreshCookie } from './auth-refresh';
-import { auth, getOptionalUser } from './jwt';
+import { auth, canViewCommunityVoice, getOptionalUser } from './jwt';
 
 vi.mock('h3', async (importOriginal) => ({
   ...(await importOriginal<typeof import('h3')>()),
@@ -102,5 +102,20 @@ describe('auth', () => {
       message: 'JWT verification failed: missing token',
       project: 'korg',
     });
+  });
+});
+
+describe('canViewCommunityVoice', () => {
+  it.each([
+    [{ hasLfxInsightsPermission: true }, true],
+    [{ email: 'a@linuxfoundation.org', email_verified: true }, true],
+    [{ email: 'a@contractor.linuxfoundation.org', email_verified: true }, true],
+    [{ email: 'a@linuxfoundation.org', email_verified: false }, false],
+    [{ email: 'a@linuxfoundation.org' }, false],
+    [{ email: 'a@linuxfoundation.org.evil.com', email_verified: true }, false],
+    [{ email: 'a@gmail.com', email_verified: true }, false],
+    [{}, false],
+  ])('%o -> %s', (token, expected) => {
+    expect(canViewCommunityVoice(token)).toBe(expected);
   });
 });

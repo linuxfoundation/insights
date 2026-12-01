@@ -73,7 +73,9 @@ const rateLimiterConfig: RateLimiterConfig = {
       methods: ['POST'],
     },
     {
+      // Webhook deliveries only; reads like /api/community/list use the default limit.
       route: '/api/community/*',
+      methods: ['POST'],
     },
     {
       route: '/api/badge/*',

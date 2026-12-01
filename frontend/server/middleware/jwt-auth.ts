@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { verifyOrRefreshOidcToken } from '../utils/auth-refresh';
 import { isLocal } from '../utils/common';
+import { canViewCommunityVoice } from '../utils/jwt';
 import { isProtectedApiPath, requiresInsightsPermission } from '../utils/protected-routes';
 
 export default defineEventHandler(async (event) => {
@@ -24,6 +25,10 @@ export default defineEventHandler(async (event) => {
   }
 
   event.context.user = decodedToken;
+
+  if (!isLocal && url.startsWith('/api/community/list') && !canViewCommunityVoice(decodedToken)) {
+    throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
+  }
 
   if (!isLocal && requiresInsightsPermission(url) && !decodedToken.hasLfxInsightsPermission) {
     throw createError({

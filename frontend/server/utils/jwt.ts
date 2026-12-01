@@ -139,3 +139,17 @@ export const isLfInsightsTeamMember = (email: string): boolean => {
     .map((e) => e.trim())
     .includes(email.trim());
 };
+
+const LF_EMAIL = /@(contractor\.)?linuxfoundation\.org$/i;
+
+/**
+ * Community Voice audience: Insights group members or verified LF e-mail users.
+ * The client mirrors this in isCommunityEnabled for display only.
+ */
+export const canViewCommunityVoice = (token: {
+  hasLfxInsightsPermission?: boolean;
+  email?: string;
+  email_verified?: boolean;
+}): boolean =>
+  !!token.hasLfxInsightsPermission ||
+  (token.email_verified === true && LF_EMAIL.test(token.email || ''));
