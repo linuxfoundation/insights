@@ -59,14 +59,14 @@ beforeEach(() => {
   mockUpdate.mockResolvedValue({ id: 'c1' });
 });
 
-describe('collection updates and cached leaderboard responses', () => {
+describe('collection updates and cached collection-filtered responses', () => {
   it('clears them when a public collection is made private', async () => {
     mockFindById.mockResolvedValue({ id: 'c1', name: 'List', isPrivate: false });
     mockReadBody.mockResolvedValue({ isPrivate: true });
 
     await putHandler(event);
 
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'apiproject.']);
   });
 
   it('keeps them when visibility does not change', async () => {
@@ -82,6 +82,6 @@ describe('collection updates and cached leaderboard responses', () => {
     await deleteHandler(event);
 
     expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'apiproject.']);
   });
 });
