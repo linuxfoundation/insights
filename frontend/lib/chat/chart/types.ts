@@ -32,6 +32,49 @@ const echartsSeriesSchema = z.object({
     .optional(),
 });
 
+const axisTextStyleSchema = {
+  fontSize: z.number().optional(),
+  fontWeight: z.union([z.string(), z.number()]).optional(),
+  color: z.string().optional(),
+  fontFamily: z.string().optional(),
+};
+
+// Closed allow-list: no formatter, rich, tooltip or link options reach the client.
+const axisSchema = z.object({
+  type: z.enum(['category', 'value', 'time', 'log']).optional(),
+  show: z.boolean().optional(),
+  name: z.string().optional(),
+  nameLocation: z.enum(['start', 'middle', 'center', 'end']).optional(),
+  nameGap: z.number().optional(),
+  position: z.enum(['left', 'right', 'top', 'bottom']).optional(),
+  inverse: z.boolean().optional(),
+  alignTicks: z.boolean().optional(),
+  boundaryGap: z.union([z.boolean(), z.array(z.union([z.string(), z.number()])).max(2)]).optional(),
+  min: z.union([z.number(), z.string()]).optional(),
+  max: z.union([z.number(), z.string()]).optional(),
+  scale: z.boolean().optional(),
+  data: z.array(z.union([z.string(), z.number()])).optional(),
+  axisLabel: z
+    .object({
+      show: z.boolean().optional(),
+      rotate: z.number().optional(),
+      interval: z.union([z.number(), z.string()]).optional(),
+      ...axisTextStyleSchema,
+    })
+    .optional(),
+  axisLine: z.object({ show: z.boolean().optional() }).optional(),
+  axisTick: z.object({ show: z.boolean().optional() }).optional(),
+  splitLine: z
+    .object({
+      show: z.boolean().optional(),
+      showMinLine: z.boolean().optional(),
+      lineStyle: z.object({ type: z.enum(['solid', 'dashed', 'dotted']).optional() }).optional(),
+    })
+    .optional(),
+});
+
+const axesSchema = z.union([axisSchema, z.array(axisSchema).max(2)]).optional();
+
 // ECharts configuration schema
 export const configSchema = z.object({
   title: z
@@ -95,8 +138,8 @@ export const configSchema = z.object({
       containLabel: z.boolean().optional(),
     })
     .optional(),
-  xAxis: z.any().optional(),
-  yAxis: z.any().optional(),
+  xAxis: axesSchema,
+  yAxis: axesSchema,
   series: z.array(echartsSeriesSchema),
   color: z.array(z.string()).optional(),
   backgroundColor: z.string().optional(),
@@ -117,5 +160,12 @@ export const outputSchema = z.object({
 });
 
 export type Config = z.infer<typeof configSchema>;
+
+// Keeps only allow-listed keys; anything that fails the schema is not rendered.
+export const parseChartConfig = (raw: unknown): Config | null => {
+  const parsed = configSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+};
+export type AxisConfig = z.infer<typeof axisSchema>;
 export type EChartsSeriesConfig = z.infer<typeof echartsSeriesSchema>;
 export type DataMapping = z.infer<typeof dataMappingSchema>;
