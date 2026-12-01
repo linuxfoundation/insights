@@ -40,6 +40,7 @@ import { storeToRefs } from 'pinia';
 import { computed } from 'vue';
 
 import { useCopilotStore } from '~/components/shared/modules/copilot/store/copilot.store';
+import { toCsv } from '~/components/shared/utils/csv';
 import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 
@@ -81,8 +82,6 @@ const exportCsv = () => {
   if (!props.data || props.data.length === 0) {
     return;
   }
-  const keys = Object.keys(props.data[0] || {});
-
   // Create dynamic filename with kebab-case formatting
   const toKebabCase = (str: string) =>
     str
@@ -95,21 +94,7 @@ const exportCsv = () => {
   const dateCreated = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
   const filename = `Insights_Data-Copilot_${projectName}_${props.chartVersion}_${dateCreated}.csv`;
 
-  const csvRows = [
-    keys.join(','), // Column headers
-    ...props.data.map((row) =>
-      keys
-        .map((key) => {
-          const val = row[key];
-          // Escape double quotes by doubling them, wrap in quotes if needed
-          const escaped =
-            typeof val === 'string' ? `"${val.replace(/"/g, '""')}"` : val !== undefined && val !== null ? val : '';
-          return escaped;
-        })
-        .join(','),
-    ),
-  ];
-  const csvContent = csvRows.join('\r\n');
+  const csvContent = toCsv(props.data);
 
   // Create a Blob and trigger download
   const blob = new window.Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
