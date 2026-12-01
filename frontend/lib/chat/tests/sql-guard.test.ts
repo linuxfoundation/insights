@@ -160,6 +160,7 @@ describe('buildScopedCopilotSql', () => {
       'a bare interval unit in an IN list',
       'SELECT count() FROM issues_analyzed WHERE id IN (year)',
     ],
+    ['a bare INTERVAL in an IN list', 'SELECT count() FROM issues_analyzed WHERE id IN (interval)'],
     [
       'a triply parenthesized table after IN',
       'SELECT * FROM activityTypes WHERE id IN (((issues_analyzed)))',
