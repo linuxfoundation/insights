@@ -162,6 +162,14 @@ describe('buildScopedCopilotSql', () => {
     ],
     ['a bare INTERVAL in an IN list', 'SELECT count() FROM issues_analyzed WHERE id IN (interval)'],
     [
+      'inIgnoreSet with a table',
+      'SELECT count() FROM issues_analyzed WHERE inIgnoreSet(id, members_sorted)',
+    ],
+    [
+      'globalNotNullInIgnoreSet with a table',
+      'SELECT 1 FROM activityTypes WHERE globalNotNullInIgnoreSet(1, members_sorted)',
+    ],
+    [
       'a triply parenthesized table after IN',
       'SELECT * FROM activityTypes WHERE id IN (((issues_analyzed)))',
     ],

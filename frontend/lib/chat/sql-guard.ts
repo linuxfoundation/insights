@@ -20,7 +20,7 @@ const FORBIDDEN_KEYWORDS =
   /\b(INSERT|ALTER|CREATE|DROP|TRUNCATE|DELETE|UPDATE|RENAME|ATTACH|DETACH|OPTIMIZE|SYSTEM|GRANT|REVOKE|KILL|SETTINGS|INTO|OUTFILE|UNION|INTERSECT)\b|\b(FORMAT)\b(?!\s*\()/i;
 // Dictionary lookups and table functions read data outside the allowed tables wherever they appear.
 const FORBIDDEN_FUNCTIONS =
-  /\b(dictGet\w*|dictHas|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop)\s*\(/i;
+  /\b(dictGet\w*|dictHas|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop|(?:global)?(?:not)?(?:null)?inIgnoreSet)\s*\(/i;
 // Scalar helpers the model uses inside IN lists, e.g. IN (toYear(today()), toYear(today()) - 1).
 const IN_LIST_FUNCTIONS =
   /^(to[A-Z]\w*|today|yesterday|now|now64|lower|upper|concat|trim\w*|substring\w*|replace\w*|date\w*|add[A-Z]\w*|subtract[A-Z]\w*|if|coalesce|round|floor|ceil|abs|length)$/;
