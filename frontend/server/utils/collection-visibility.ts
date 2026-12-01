@@ -28,8 +28,13 @@ export async function assertCollectionVisible(event: H3Event, slug: string): Pro
 // Cache key prefix of the /api/project list handler (see its getKey).
 export const PROJECT_LIST_CACHE_KEY = 'projectlistcache';
 
-// Route-cache key prefixes of cached routes that filter by collectionSlug.
-const COLLECTION_FILTERED_ROUTE_KEYS = ['apileaderboard', PROJECT_LIST_CACHE_KEY];
+// Route-cache key prefixes of cached routes that filter by or list collection slugs.
+const COLLECTION_FILTERED_ROUTE_KEYS = [
+  'apileaderboard',
+  PROJECT_LIST_CACHE_KEY,
+  'apiseositemapcol',
+  '__sitemap__colle',
+];
 
 // Drops cached collection-filtered responses once a collection is hidden or deleted.
 export async function invalidateCollectionFilteredCaches(): Promise<void> {

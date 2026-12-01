@@ -66,7 +66,12 @@ describe('collection updates and cached collection-filtered responses', () => {
 
     await putHandler(event);
 
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'projectlistcache']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
+      'apileaderboard',
+      'projectlistcache',
+      'apiseositemapcol',
+      '__sitemap__colle',
+    ]);
   });
 
   it('keeps them when visibility does not change', async () => {
@@ -82,6 +87,11 @@ describe('collection updates and cached collection-filtered responses', () => {
     await deleteHandler(event);
 
     expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
-    expect(mockInvalidateRouteCache).toHaveBeenCalledWith(['apileaderboard', 'projectlistcache']);
+    expect(mockInvalidateRouteCache).toHaveBeenCalledWith([
+      'apileaderboard',
+      'projectlistcache',
+      'apiseositemapcol',
+      '__sitemap__colle',
+    ]);
   });
 });

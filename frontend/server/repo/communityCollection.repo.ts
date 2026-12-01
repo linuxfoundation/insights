@@ -495,6 +495,15 @@ export class CommunityCollectionRepository {
     };
   }
 
+  async findPublicSlugs(): Promise<string[]> {
+    const result = await this.pool.query<{ slug: string }>(
+      `SELECT c.slug FROM collections c
+       WHERE c."deletedAt" IS NULL AND c."isPrivate" = false
+       ORDER BY c.slug`,
+    );
+    return result.rows.map((row) => row.slug);
+  }
+
   async isVisibleBySlug(slug: string, ssoUserId?: string | null): Promise<boolean> {
     const result = await this.pool.query(
       `SELECT 1 FROM collections c

@@ -1,10 +1,15 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
+import { getCMDbPool } from '~~/server/utils/db';
 
+// Read from Postgres because the Tinybird collections pipe also returns private collections.
 export default defineSitemapEventHandler(async () => {
-  const res = await fetchFromTinybird<{ slug: string }[]>('/v0/pipes/sitemap_collections.json', {});
-  return res.data.map((item) => ({
-    loc: `/collection/details/${item.slug}`,
+  if (!useRuntimeConfig().cmDbEnabled) {
+    throw createError({ statusCode: 503, statusMessage: 'Database not available' });
+  }
+  const slugs = await new CommunityCollectionRepository(getCMDbPool()).findPublicSlugs();
+  return slugs.map((slug) => ({
+    loc: `/collection/details/${slug}`,
   }));
 });
