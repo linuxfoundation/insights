@@ -67,6 +67,49 @@ describe('parseChartConfig', () => {
   });
 });
 
+const openTooltip = async (option: Record<string, unknown>) => {
+  const el = document.createElement('div');
+  document.body.appendChild(el);
+  const chart = echarts.init(el, null, { renderer: 'svg', width: 400, height: 300 });
+  chart.setOption({
+    ...option,
+    yAxis: { type: 'value' },
+    dataset: {
+      source: [
+        ['who', 'count'],
+        [html, 3],
+      ],
+    },
+    animation: false,
+  });
+  chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const tooltip = el.lastElementChild as HTMLElement;
+  const result = { text: tooltip.textContent, img: el.querySelector('img') };
+  chart.dispose();
+  el.remove();
+  return result;
+};
+
+describe('copilot chart tooltip', () => {
+  const hostile = {
+    tooltip: { trigger: 'axis', formatter: html },
+    xAxis: { type: 'category', tooltip: { show: true, formatter: html } },
+    series: [{ type: 'bar', name: html }],
+  };
+
+  it('injects markup when the hostile config is applied unparsed', async () => {
+    expect((await openTooltip(hostile)).img).not.toBeNull();
+  });
+
+  it('shows hostile names as text once the config is parsed', async () => {
+    const { text, img } = await openTooltip(parseChartConfig({ ...hostile, yAxis: {} }) ?? {});
+
+    expect(img).toBeNull();
+    expect(text).toContain(html);
+  });
+});
+
 describe('generateChartConfig', () => {
   it('drops extra axis keys from the model response before returning it', async () => {
     mockGenerateObject.mockResolvedValueOnce({
