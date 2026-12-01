@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 import { BedrockRuntimeClient, ApplyGuardrailCommand } from '@aws-sdk/client-bedrock-runtime';
 
+import { isLocal } from './common';
+
 interface GuardrailResult {
   blocked: boolean;
   field?: string;
@@ -68,10 +70,7 @@ export async function checkGuardrails(fields: FieldInput[]): Promise<GuardrailRe
   const guardrailVersion = runtimeConfig.awsBedrockGuardrailVersion;
   const region = runtimeConfig.awsBedrockRegion;
 
-  if (
-    (!wordFilterGuardrailId || !contentFilterGuardrailId) &&
-    ['staging', 'production'].includes(runtimeConfig.appEnv as string)
-  ) {
+  if ((!wordFilterGuardrailId || !contentFilterGuardrailId) && !isLocal) {
     console.error('Guardrail IDs not configured, refusing public collection content');
     throw createError({ statusCode: 503, statusMessage: 'Content moderation is unavailable' });
   }

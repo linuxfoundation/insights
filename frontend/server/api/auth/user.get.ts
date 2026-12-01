@@ -5,6 +5,7 @@ import { getCookie } from 'h3';
 
 import { botUserAgentPattern } from '~~/config/bot-user-agent';
 import { verifyOrRefreshOidcToken } from '~~/server/utils/auth-refresh';
+import { hasLfxInsightsPermission } from '~~/server/utils/jwt';
 
 export default defineEventHandler(async (event) => {
   try {
@@ -51,7 +52,7 @@ export default defineEventHandler(async (event) => {
         picture: decodedToken.picture,
         email_verified: decodedToken.email_verified,
         updated_at: decodedToken.updated_at,
-        hasLfxInsightsPermission: decodedToken.hasLfxInsightsPermission,
+        hasLfxInsightsPermission: hasLfxInsightsPermission(decodedToken.claims),
         isLfInsightsTeamMember: decodedToken.isLfInsightsTeamMember,
         username: decodedToken.username,
         intercomJwt: decodedToken.intercomJwt,

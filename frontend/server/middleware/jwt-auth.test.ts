@@ -54,7 +54,7 @@ describe('jwt-auth community voice gate', () => {
   });
 
   it('allows Insights group members and verified LF e-mails', async () => {
-    session({ hasLfxInsightsPermission: true });
+    session({ claims: ['lfx-insights'] });
     await expect(run('/api/community/list?projectSlug=k8s')).resolves.toBeUndefined();
 
     session({ email: 'a@linuxfoundation.org', email_verified: true });
@@ -64,5 +64,31 @@ describe('jwt-auth community voice gate', () => {
   it('leaves other protected routes open to any session', async () => {
     session({ email: 'someone@gmail.com', email_verified: true });
     await expect(run('/api/collection/like')).resolves.toBeUndefined();
+  });
+});
+
+describe('jwt-auth Insights group gate', () => {
+  beforeEach(() => {
+    verifyOrRefreshOidcToken.mockReset();
+  });
+
+  it('allows chat for a session whose claims include the group', async () => {
+    session({ claims: ['other', 'lfx-insights'] });
+    await expect(run('/api/chat/stream')).resolves.toBeUndefined();
+  });
+
+  it('re-derives the group from claims instead of trusting the stored flag', async () => {
+    session({ hasLfxInsightsPermission: true, claims: ['other'] });
+    await expect(run('/api/chat/stream')).rejects.toMatchObject({ statusCode: 401 });
+
+    session({ hasLfxInsightsPermission: true });
+    await expect(run('/api/chat/chart')).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('refuses the mentions list on a stored flag alone', async () => {
+    session({ hasLfxInsightsPermission: true, email: 'a@gmail.com', email_verified: true });
+    await expect(run('/api/community/list?projectSlug=k8s')).rejects.toMatchObject({
+      statusCode: 403,
+    });
   });
 });

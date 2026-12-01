@@ -4,7 +4,7 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { getCookie, getHeader, getQuery, type H3Event } from 'h3';
 import jwt from 'jsonwebtoken';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { signRefreshCookie } from './auth-refresh';
 import { auth, canViewCommunityVoice, getOptionalUser } from './jwt';
@@ -21,6 +21,9 @@ mockNuxtImport('useRuntimeConfig', (original) => () => ({
   auth0ClientSecret: 'test-secret',
   jwtSecret: 'webhook-secret',
   redisUrl: '',
+  lfxAuth0TokenClaimGroupName: 'lfx-insights',
+  lfxInsightsTeam: 'team@linuxfoundation.org',
+  public: { ...original().public, appEnv: undefined },
 }));
 
 const event = {} as H3Event;
@@ -117,5 +120,50 @@ describe('canViewCommunityVoice', () => {
     [{}, false],
   ])('%o -> %s', (token, expected) => {
     expect(canViewCommunityVoice(token)).toBe(expected);
+  });
+});
+
+describe('local mode', () => {
+  // isLocal is read at import, so load fresh copies under the env being tested.
+  const load = async (nodeEnv: string, appEnv?: string) => {
+    vi.stubEnv('NODE_ENV', nodeEnv);
+    if (appEnv !== undefined) vi.stubEnv('NUXT_APP_ENV', appEnv);
+    vi.resetModules();
+    return { ...(await import('./common')), ...(await import('./jwt')) };
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([undefined, '', 'stagging', 'local', 'development'])(
+    'is off for a built server with NUXT_APP_ENV=%j and appEnv unset',
+    async (appEnv) => {
+      const { isLocal, hasLfxInsightsPermission, isLfInsightsTeamMember } = await load(
+        'production',
+        appEnv,
+      );
+
+      expect(isLocal).toBe(false);
+      expect(hasLfxInsightsPermission(undefined)).toBe(false);
+      expect(hasLfxInsightsPermission(['other'])).toBe(false);
+      expect(hasLfxInsightsPermission('lfx-insights-other')).toBe(false);
+      expect(hasLfxInsightsPermission('lfx-insights')).toBe(true);
+      expect(hasLfxInsightsPermission(['lfx-insights'])).toBe(true);
+      expect(isLfInsightsTeamMember('someone@gmail.com')).toBe(false);
+      expect(isLfInsightsTeamMember('team@linuxfoundation.org')).toBe(true);
+    },
+  );
+
+  it('is on only under the nuxt dev server', async () => {
+    const { isLocal, hasLfxInsightsPermission, isLfInsightsTeamMember } = await load(
+      'development',
+      'production',
+    );
+
+    expect(isLocal).toBe(true);
+    expect(hasLfxInsightsPermission(undefined)).toBe(true);
+    expect(isLfInsightsTeamMember('someone@gmail.com')).toBe(true);
   });
 });

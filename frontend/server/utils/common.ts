@@ -4,8 +4,8 @@ import slugify from 'slugify';
 
 export const generateSlug = (name: string): string => slugify(name, { lower: true, strict: true });
 
-export const isLocal =
-  process.env.NUXT_APP_ENV != 'staging' && process.env.NUXT_APP_ENV != 'production';
+// Builds inline NODE_ENV=production, so only the `nuxt dev` server runs in local mode.
+export const isLocal = process.env.NODE_ENV === 'development';
 
 export function getAuthUsername(sub: string): string {
   return sub.includes('|') ? sub.split('|').pop()! : sub;

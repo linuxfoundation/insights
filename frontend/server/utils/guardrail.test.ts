@@ -7,7 +7,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { checkGuardrails } from './guardrail';
 
-const { config } = vi.hoisted(() => ({ config: {} as Record<string, string> }));
+const { config, local } = vi.hoisted(() => ({
+  config: {} as Record<string, string>,
+  local: { isLocal: false },
+}));
+
+vi.mock('./common', () => ({
+  get isLocal() {
+    return local.isLocal;
+  },
+}));
 
 mockNuxtImport('useRuntimeConfig', () => () => config);
 global.createError = vi.fn((error) => error) as unknown as typeof createError;
@@ -16,18 +25,22 @@ const fields = [{ field: 'name', value: 'List' }];
 
 beforeEach(() => {
   for (const key of Object.keys(config)) delete config[key];
+  local.isLocal = false;
 });
 
 describe('checkGuardrails without guardrail IDs', () => {
-  it.each(['staging', 'production'])('refuses in %s', async (appEnv) => {
-    config.appEnv = appEnv;
-    config.awsBedrockWordFilterGuardrailId = 'word';
+  it.each(['staging', 'production', 'stagging', undefined])(
+    'refuses on a built server with appEnv %j',
+    async (appEnv) => {
+      if (appEnv) config.appEnv = appEnv;
+      config.awsBedrockWordFilterGuardrailId = 'word';
 
-    await expect(checkGuardrails(fields)).rejects.toMatchObject({ statusCode: 503 });
-  });
+      await expect(checkGuardrails(fields)).rejects.toMatchObject({ statusCode: 503 });
+    },
+  );
 
-  it('skips moderation in local development', async () => {
-    config.appEnv = 'local';
+  it('skips moderation under the nuxt dev server', async () => {
+    local.isLocal = true;
 
     await expect(checkGuardrails(fields)).resolves.toEqual({ blocked: false });
   });

@@ -7,6 +7,7 @@ import jwt from 'jsonwebtoken';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 
 import { isSessionRevoked } from './backchannel-logout';
+import { isLocal } from './common';
 
 export const REFRESH_COOKIE_TYP = 'insights-refresh';
 
@@ -99,22 +100,14 @@ export async function getOptionalUser(event: H3Event): Promise<DecodedOidcToken 
  * @param token - The JWT token string
  * @returns boolean - true if user has required permissions, false otherwise
  */
-export const hasLfxInsightsPermission = (claims?: string[]): boolean => {
-  const config = useRuntimeConfig();
-  const appEnv = config.public.appEnv;
-
-  const isLocal = appEnv !== 'staging' && appEnv !== 'production';
-
+export const hasLfxInsightsPermission = (claims?: unknown): boolean => {
   // In local we don't have SSO Groups so we should always allow to use the feature
   if (isLocal) {
     return true;
   }
 
-  if (!claims) {
-    return false;
-  }
-
-  return claims.includes(config.lfxAuth0TokenClaimGroupName);
+  const groups = Array.isArray(claims) ? claims : [claims];
+  return groups.includes(useRuntimeConfig().lfxAuth0TokenClaimGroupName);
 };
 
 export const isLfInsightsTeamMember = (email: string): boolean => {
@@ -123,10 +116,6 @@ export const isLfInsightsTeamMember = (email: string): boolean => {
   if (!config.lfxInsightsTeam || !email) {
     return false;
   }
-
-  const appEnv = config.public.appEnv;
-
-  const isLocal = appEnv !== 'staging' && appEnv !== 'production';
 
   // In local we don't have SSO Groups so we should always allow to use the feature
   if (isLocal) {
