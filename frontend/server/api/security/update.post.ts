@@ -9,6 +9,7 @@ import {
   UPSERT_OSPS_BASELINE_WORKFLOW,
   type IUpsertOSPSBaselineSecurityInsightsParams,
 } from '~~/server/utils/temporal';
+import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface SecurityUpdateRequest {
@@ -40,14 +41,14 @@ export default defineEventHandler(async (event): Promise<SecurityUpdateResponse 
   const body: SecurityUpdateRequest = await readBody(event);
 
   // Validate request body
-  if (!body?.slug) {
+  if (typeof body?.slug !== 'string' || !body.slug) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Missing required field: slug is required',
     });
   }
 
-  if (!body.repoUrl) {
+  if (typeof body.repoUrl !== 'string' || !body.repoUrl) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Missing required field: repoUrl is required',
@@ -90,8 +91,7 @@ export default defineEventHandler(async (event): Promise<SecurityUpdateResponse 
       });
     }
 
-    // Get temporal client and start the workflow
-    const client = await getTemporalClient();
+    const releaseTrigger = await claimWorkflowTrigger(event, workflowId);
 
     const workflowParams: IUpsertOSPSBaselineSecurityInsightsParams = {
       insightsProjectId: project.id,
@@ -103,13 +103,19 @@ export default defineEventHandler(async (event): Promise<SecurityUpdateResponse 
     // Use static workflowId per repo so concurrent triggers for the same repo collide.
     // workflowIdConflictPolicy: 'FAIL' rejects only when a workflow with this ID is currently
     // running; once the previous run has closed, the ID can be reused for a fresh update.
-    await client.workflow.start(UPSERT_OSPS_BASELINE_WORKFLOW, {
-      taskQueue: SECURITY_BEST_PRACTICES_TASK_QUEUE,
-      workflowId,
-      workflowIdReusePolicy: 'ALLOW_DUPLICATE',
-      workflowIdConflictPolicy: 'FAIL',
-      args: [workflowParams],
-    });
+    try {
+      const client = await getTemporalClient();
+      await client.workflow.start(UPSERT_OSPS_BASELINE_WORKFLOW, {
+        taskQueue: SECURITY_BEST_PRACTICES_TASK_QUEUE,
+        workflowId,
+        workflowIdReusePolicy: 'ALLOW_DUPLICATE',
+        workflowIdConflictPolicy: 'FAIL',
+        args: [workflowParams],
+      });
+    } catch (err) {
+      await releaseTrigger();
+      throw err;
+    }
 
     return {
       success: true,

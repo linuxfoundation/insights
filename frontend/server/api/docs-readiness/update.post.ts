@@ -9,6 +9,7 @@ import {
   PROCESS_PROJECT_DOCS_READINESS_WORKFLOW,
   type IProcessProjectDocsReadinessParams,
 } from '~~/server/utils/temporal';
+import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface DocsReadinessUpdateRequest {
@@ -24,7 +25,7 @@ interface DocsReadinessUpdateResponse {
 export default defineEventHandler(async (event): Promise<DocsReadinessUpdateResponse | Error> => {
   const body: DocsReadinessUpdateRequest = await readBody(event);
 
-  if (!body?.slug) {
+  if (typeof body?.slug !== 'string' || !body.slug) {
     throw createError({
       statusCode: 400,
       statusMessage: 'Missing required field: slug is required',
@@ -46,7 +47,7 @@ export default defineEventHandler(async (event): Promise<DocsReadinessUpdateResp
 
     const project = projectRes.data[0];
 
-    const client = await getTemporalClient();
+    const releaseTrigger = await claimWorkflowTrigger(event, workflowId);
 
     const workflowParams: IProcessProjectDocsReadinessParams = {
       projectId: project.id,
@@ -55,13 +56,19 @@ export default defineEventHandler(async (event): Promise<DocsReadinessUpdateResp
     // Use static workflowId per project so concurrent triggers for the same project collide.
     // workflowIdConflictPolicy: 'FAIL' rejects only when a workflow with this ID is currently
     // running; once the previous run has closed, the ID can be reused for a fresh update.
-    await client.workflow.start(PROCESS_PROJECT_DOCS_READINESS_WORKFLOW, {
-      taskQueue: DOCS_READINESS_TASK_QUEUE,
-      workflowId,
-      workflowIdReusePolicy: 'ALLOW_DUPLICATE',
-      workflowIdConflictPolicy: 'FAIL',
-      args: [workflowParams],
-    });
+    try {
+      const client = await getTemporalClient();
+      await client.workflow.start(PROCESS_PROJECT_DOCS_READINESS_WORKFLOW, {
+        taskQueue: DOCS_READINESS_TASK_QUEUE,
+        workflowId,
+        workflowIdReusePolicy: 'ALLOW_DUPLICATE',
+        workflowIdConflictPolicy: 'FAIL',
+        args: [workflowParams],
+      });
+    } catch (err) {
+      await releaseTrigger();
+      throw err;
+    }
 
     return {
       success: true,
