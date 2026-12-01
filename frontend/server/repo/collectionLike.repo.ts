@@ -86,6 +86,7 @@ export class CollectionLikeRepository {
                 u."displayName" AS "ownerName", u."avatarUrl" AS "ownerLogo"
          FROM "collectionLikes" cl
          JOIN collections c ON c.id = cl."collectionId" AND c."deletedAt" IS NULL
+           AND (c."isPrivate" = false OR c."ssoUserId" = cl."ssoUserId")
          LEFT JOIN "insightsSsoUsers" u ON u.id = c."ssoUserId"
          WHERE cl."ssoUserId" = $1 AND cl."deletedAt" IS NULL
          ORDER BY cl."createdAt" DESC
@@ -96,6 +97,7 @@ export class CollectionLikeRepository {
         `SELECT COUNT(*)::int AS total
          FROM "collectionLikes" cl
          JOIN collections c ON c.id = cl."collectionId" AND c."deletedAt" IS NULL
+           AND (c."isPrivate" = false OR c."ssoUserId" = cl."ssoUserId")
          WHERE cl."ssoUserId" = $1 AND cl."deletedAt" IS NULL`,
         [ssoUserId],
       ),
@@ -157,6 +159,7 @@ export class CollectionLikeRepository {
       `SELECT cl."collectionId" AS id
        FROM "collectionLikes" cl
        JOIN collections c ON c.id = cl."collectionId" AND c."deletedAt" IS NULL
+         AND (c."isPrivate" = false OR c."ssoUserId" = cl."ssoUserId")
        WHERE cl."ssoUserId" = $1 AND cl."deletedAt" IS NULL
        ORDER BY cl."createdAt" DESC`,
       [ssoUserId],

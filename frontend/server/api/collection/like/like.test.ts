@@ -7,11 +7,18 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 const mockLike = vi.fn();
 const mockUnlike = vi.fn();
 const mockUseStorage = vi.fn();
+const mockIsVisibleById = vi.fn();
 
 vi.mock('~~/server/repo/collectionLike.repo', () => ({
   CollectionLikeRepository: class {
     like = mockLike;
     unlike = mockUnlike;
+  },
+}));
+
+vi.mock('~~/server/repo/communityCollection.repo', () => ({
+  CommunityCollectionRepository: class {
+    isVisibleById = mockIsVisibleById;
   },
 }));
 
@@ -43,6 +50,7 @@ const event = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockIsVisibleById.mockResolvedValue(true);
 });
 
 describe('collection like and unlike', () => {
@@ -58,5 +66,18 @@ describe('collection like and unlike', () => {
 
     expect(mockUnlike).toHaveBeenCalledWith('c1', 'auth0|liker');
     expect(mockUseStorage).not.toHaveBeenCalled();
+  });
+
+  it('like checks visibility against the caller', async () => {
+    await likeHandler(event);
+
+    expect(mockIsVisibleById).toHaveBeenCalledWith('c1', 'auth0|liker');
+  });
+
+  it('like returns 404 for a private collection the caller does not own', async () => {
+    mockIsVisibleById.mockResolvedValue(false);
+
+    await expect(likeHandler(event)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockLike).not.toHaveBeenCalled();
   });
 });

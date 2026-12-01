@@ -535,6 +535,17 @@ export class CommunityCollectionRepository {
     return result.rows.length > 0;
   }
 
+  async isVisibleById(id: string, ssoUserId?: string | null): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM collections c
+       WHERE c.id = $1 AND c."deletedAt" IS NULL
+         AND (c."isPrivate" = false OR c."ssoUserId" = $2)
+       LIMIT 1`,
+      [id, ssoUserId ?? null],
+    );
+    return result.rows.length > 0;
+  }
+
   async findProjectIdsBySlug(
     slug: string,
     ssoUserId?: string | null,
