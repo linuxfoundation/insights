@@ -444,16 +444,60 @@ describe('checkRateLimit', () => {
       expect(new Set(keys).size).toBe(1);
     });
 
-    it('keeps separate buckets per query on a default-limit path', async () => {
+    it('shares one bucket across query strings on a default-limit path', async () => {
       getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 
       const keys: unknown[] = [];
-      for (const path of ['/api/test?a=1', '/api/test?a=2']) {
+      for (const path of [
+        '/api/test?a=1',
+        '/api/test?a=2',
+        '/api/test/',
+        '/API/Test',
+        '/api/test#x',
+      ]) {
         const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
         await checkRateLimit(createEvent({ path, method: 'GET' }), baseConfig, redis);
         keys.push((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
       }
-      expect(new Set(keys).size).toBe(2);
+      expect(new Set(keys).size).toBe(1);
+    });
+
+    it('matches a mixed-case rule route against a lowercased request path', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        rules: [{ route: '/api/Mixed/*', maxRequests: 7, windowSeconds: 60 }],
+      };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+
+      const result = await checkRateLimit(
+        createEvent({ path: '/api/mixed/x', method: 'GET' }),
+        config,
+        redis,
+      );
+
+      expect(result.limit).toBe(7);
+    });
+
+    it('matches the /api/report rule with a query string and blocks the 11th request', async () => {
+      const { default: appConfig } = await import('../../setup/rate-limiter');
+      const config: RateLimiterConfig = { ...appConfig, subnetLimit: undefined };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+      const redis = createRedisMock({ count: 11, oldestScore: Date.now() });
+
+      const result = await checkRateLimit(
+        createEvent({ path: '/api/report?x=11', method: 'POST' }),
+        config,
+        redis,
+      );
+
+      const hashedIp = createHash('sha256').update(`10.0.0.1:${config.secret}`).digest('hex');
+      expect(redis.zAdd).toHaveBeenCalledWith(
+        `ratelimit:POST:/api/report:${hashedIp}`,
+        expect.anything(),
+      );
+      expect(result.limit).toBe(10);
+      expect(result.allowed).toBe(false);
     });
 
     it('gives the image proxy one bucket per client whatever the url query', async () => {

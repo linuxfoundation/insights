@@ -73,7 +73,10 @@ function getHashedClientIp(event: H3Event, secret: string): string {
  * @param pattern - The pattern to match against (supports * wildcard)
  * @returns true if the route matches the pattern
  */
-function matchesRoute(route: string, pattern: string): boolean {
+function matchesRoute(route: string, rawPattern: string): boolean {
+  // Routes arrive lowercased by normalizePath, so compare against a lowercased pattern too
+  const pattern = rawPattern.toLowerCase();
+
   // Exact match
   if (route === pattern) {
     return true;
@@ -92,9 +95,9 @@ function matchesRoute(route: string, pattern: string): boolean {
   return false;
 }
 
-// Rules and bucket keys ignore the query string and a trailing slash, so neither opens a fresh bucket.
+// Rules and keys ignore query, fragment, trailing slash and case, so no variant opens a fresh bucket.
 function normalizePath(path: string): string {
-  const pathname = path.split('?')[0] ?? path;
+  const pathname = (path.split(/[?#]/)[0] ?? path).toLowerCase();
   return pathname.length > 1 ? pathname.replace(/\/+$/, '') || '/' : pathname;
 }
 
@@ -279,8 +282,8 @@ export async function checkRateLimit(
   const windowSeconds = matchingRule?.windowSeconds ?? rateLimiterConfig.defaultLimit.windowSeconds;
 
   // Create a unique key for this route + method combination
-  // Query/slash variants share a bucket only on ruled routes; default-limit routes keep per-URL buckets
-  const path = matchingRule ? normalizePath(event.path) : event.path;
+  // Key on the pathname so a changing query string or trailing slash never opens a fresh bucket
+  const path = normalizePath(event.path);
   const method = event.method.toUpperCase();
   const key = `${method}:${path}`;
 
