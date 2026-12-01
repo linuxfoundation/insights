@@ -611,6 +611,22 @@ describe('checkRateLimit', () => {
       expect(new Set(keys).size).toBe(2);
     });
 
+    it('gives the image proxy one bucket per client whatever the url query', async () => {
+      const { default: appConfig } = await import('../../setup/rate-limiter');
+      const config: RateLimiterConfig = { ...appConfig, subnetLimit: undefined };
+      getHeadersMock.mockReturnValue({ 'x-real-ip': '10.0.0.1' });
+
+      const keys: unknown[] = [];
+      for (const url of ['https://a.example/x.png', 'https://a.example/x.png?v=2']) {
+        const path = `/api/image-proxy?url=${encodeURIComponent(url)}`;
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        const result = await checkRateLimit(createEvent({ path, method: 'GET' }), config, redis);
+        expect(result.limit).toBe(60);
+        keys.push((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
+      }
+      expect(new Set(keys).size).toBe(1);
+    });
+
     it('should return matching rule with wildcard', async () => {
       const config: RateLimiterConfig = {
         ...baseConfig,
