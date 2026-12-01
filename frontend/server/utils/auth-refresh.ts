@@ -73,7 +73,8 @@ const readRefreshCookie = (value: string): RefreshSession | null => {
 // Revokes the Auth0 refresh token held in the cookie, so a copied cookie is dead at Auth0 too.
 export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
   const refreshCookie = getCookie(event, 'insights_refresh_token');
-  if (!refreshCookie) {
+  const session = refreshCookie && readRefreshCookie(refreshCookie);
+  if (!session) {
     return;
   }
 
@@ -87,10 +88,6 @@ export const revokeRefreshToken = async (event: H3Event): Promise<void> => {
       undefined,
       { timeout: 5 },
     );
-    const session = readRefreshCookie(refreshCookie);
-    if (!session) {
-      return;
-    }
     await tokenRevocation(authConfig, session.rt, {
       token_type_hint: 'refresh_token',
     });
@@ -130,6 +127,12 @@ const callAuth0Refresh = async (session: RefreshSession): Promise<RawRefresh | n
       console.error('Refresh token grant returned an id_token for another subject');
       return null;
     }
+    // Without a sid no back-channel logout could ever match this session.
+    const sid = session.sid ?? (decodedIdToken.sid as string | undefined);
+    if (!sid) {
+      console.error('Refresh has no session id to bind to');
+      return null;
+    }
     const claims = decodedIdToken[config.lfxAuth0TokenClaimGroupKey];
     const expiresIn = tokenResponse.expires_in || 86400;
 
@@ -141,7 +144,7 @@ const callAuth0Refresh = async (session: RefreshSession): Promise<RawRefresh | n
       email_verified: decodedIdToken.email_verified,
       updated_at: decodedIdToken.updated_at,
       // Keep the login's sid and auth_time so revocations keyed on them keep matching.
-      sid: session.sid ?? (decodedIdToken.sid as string | undefined),
+      sid,
       auth_time: session.auth_time,
       iss: config.public.auth0Domain,
       iat: Math.floor(Date.now() / 1000),

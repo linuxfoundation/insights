@@ -219,6 +219,31 @@ describe('verifyOrRefreshOidcToken back-channel revocation', () => {
     expect(refreshTokenGrant).not.toHaveBeenCalled();
   });
 
+  it('adopts the refreshed ID token sid when the wrapper has none', async () => {
+    cookies.insights_refresh_token = signRefreshCookie({
+      rt: 'rt-nosid',
+      sub: 'auth0|u',
+      auth_time: loggedInAt,
+    });
+
+    expect(await verifyOrRefreshOidcToken(event)).toMatchObject({ sid: 'sid-1' });
+    expect(jwt.decode(setCookieValue('insights_refresh_token')!)).toMatchObject({ sid: 'sid-1' });
+  });
+
+  it('fails closed when no session id can be established', async () => {
+    const { jwtDecode } = await import('jwt-decode');
+    vi.mocked(jwtDecode).mockReturnValueOnce({ sub: 'auth0|u' });
+    cookies.insights_refresh_token = signRefreshCookie({
+      rt: 'rt-nosid-anywhere',
+      sub: 'auth0|u',
+      auth_time: loggedInAt,
+    });
+
+    expect(await verifyOrRefreshOidcToken(event)).toBeNull();
+    expect(setCookieValue('insights_oidc_token')).toBeUndefined();
+    expectAuthCookiesCleared();
+  });
+
   it('never re-mints a revoked session from its refresh cookie', async () => {
     cookies.insights_refresh_token = refreshCookie('rt-revoked');
     store.set('auth:revoked_sid:sid-1', now());
@@ -282,6 +307,7 @@ describe('revokeRefreshToken', () => {
 
     await revokeRefreshToken(event);
 
+    expect(discovery).not.toHaveBeenCalled();
     expect(tokenRevocation).not.toHaveBeenCalled();
   });
 
