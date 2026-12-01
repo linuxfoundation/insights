@@ -5,11 +5,13 @@ import type { RouteOptions } from 'fastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  CACHE_BUDGET_BYTES,
   cacheKey,
   cacheResponses,
   cacheTtl,
   LONG_TTL_SECONDS,
   SHORT_TTL_SECONDS,
+  storeEntry,
 } from '../src/response-cache.js';
 import { localKeys, sign, useAuthApp } from './helpers/auth.js';
 import {
@@ -44,13 +46,30 @@ const redis = vi.hoisted(() => {
       entries.set(key, value);
       return 'OK';
     },
+    mGet: async (keys: string[]) => keys.map((key) => entries.get(key) ?? null),
     multi() {
+      const writes: (() => void)[] = [];
       const chain = {
         zRemRangeByScore: () => chain,
         zAdd: () => chain,
         zCard: () => chain,
         pExpire: () => chain,
-        exec: async () => [0, 1, 1, 1],
+        set(key: string, value: string, options: unknown) {
+          writes.push(() => {
+            sets.push({ key, options });
+            entries.set(key, value);
+          });
+          return chain;
+        },
+        incrBy(key: string, by: number) {
+          writes.push(() => entries.set(key, String(Number(entries.get(key) ?? 0) + by)));
+          return chain;
+        },
+        expire: () => chain,
+        exec: async () => {
+          writes.forEach((write) => write());
+          return writes.length > 0 ? [] : [0, 1, 1, 1];
+        },
       };
       return chain;
     },
@@ -177,6 +196,54 @@ describe('cache keys', () => {
   });
 });
 
+describe('cache budget', () => {
+  const client = redis.client as unknown as Parameters<typeof storeEntry>[0];
+  const now = Date.UTC(2026, 11, 1, 12, 30);
+
+  beforeEach(() => {
+    redis.entries.clear();
+    redis.sets.length = 0;
+  });
+
+  const hour = Math.floor(now / 1000 / SHORT_TTL_SECONDS);
+  const day = Math.floor(now / 1000 / LONG_TTL_SECONDS);
+  const hourCounter = (window: number) => `insights-api:cache-bytes:${SHORT_TTL_SECONDS}:${window}`;
+  const dayCounter = (window: number) => `insights-api:cache-bytes:${LONG_TTL_SECONDS}:${window}`;
+  // A one-character key plus Redis's per-key overhead.
+  const overhead = 1 + 128;
+
+  it('counts the key and its overhead too, so tiny bodies still add up', async () => {
+    for (let i = 0; i < 3; i++) {
+      expect(await storeEntry(client, `k${i}`, '[]', SHORT_TTL_SECONDS, now)).toBe(true);
+    }
+
+    expect(redis.entries.get(hourCounter(hour))).toBe(String(3 * (2 + 2 + 128)));
+  });
+
+  it('refuses an entry that would pass its tier budget across both windows', async () => {
+    redis.entries.set(hourCounter(hour - 1), String(CACHE_BUDGET_BYTES - 100 - (50 + overhead)));
+    redis.entries.set(hourCounter(hour), '100');
+
+    expect(await storeEntry(client, 'b', 'x'.repeat(51), SHORT_TTL_SECONDS, now)).toBe(false);
+    expect(await storeEntry(client, 'f', 'x'.repeat(50), SHORT_TTL_SECONDS, now)).toBe(true);
+    expect(redis.sets.map(({ key }) => key)).toEqual(['f']);
+  });
+
+  it('keeps each TTL tier on its own budget', async () => {
+    redis.entries.set(dayCounter(day), String(CACHE_BUDGET_BYTES));
+
+    expect(await storeEntry(client, 'd', 'x', LONG_TTL_SECONDS, now)).toBe(false);
+    expect(await storeEntry(client, 'h', 'x', SHORT_TTL_SECONDS, now)).toBe(true);
+    expect(redis.entries.get(dayCounter(day))).toBe(String(CACHE_BUDGET_BYTES));
+  });
+
+  it('forgets windows whose entries have all expired', async () => {
+    redis.entries.set(hourCounter(hour - 2), String(CACHE_BUDGET_BYTES));
+
+    expect(await storeEntry(client, 'k', 'x', SHORT_TTL_SECONDS, now)).toBe(true);
+  });
+});
+
 describe('response cache', () => {
   const get = useAuthApp(
     { authKeys: localKeys },
@@ -293,6 +360,19 @@ describe('response cache', () => {
     const recovered = await get(projectRoute, token);
     expect(recovered.statusCode).toBe(200);
     expect(recovered.json()).toMatchObject({ name: 'Kubernetes' });
+  });
+
+  it('stops writing new entries once the budget is spent, and still answers', async () => {
+    const hour = Math.floor(Date.now() / 1000 / SHORT_TTL_SECONDS);
+    redis.entries.set(
+      `insights-api:cache-bytes:${SHORT_TTL_SECONDS}:${hour - 1}`,
+      String(CACHE_BUDGET_BYTES),
+    );
+
+    expect((await get(organizationRoute, token, premium)).statusCode).toBe(200);
+    expect((await get(organizationRoute, token, premium)).statusCode).toBe(200);
+    expect(redis.sets).toEqual([]);
+    expect(lookups()).toEqual(['miss', 'miss']);
   });
 
   it('serves from Tinybird while Redis is not ready', async () => {
