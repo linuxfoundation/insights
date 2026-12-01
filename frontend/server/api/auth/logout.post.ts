@@ -7,6 +7,7 @@ import type { H3Event } from 'h3';
 import { Pool } from 'pg';
 
 import { SecurityAuditRepository } from '../../repo/securityAudit.repo';
+import { revokeRefreshToken } from '../../utils/auth-refresh';
 import { isValidRedirectUrl } from '../../utils/redirect';
 import { readBoundedJsonBody, readReturnTo } from '../../utils/request-body';
 
@@ -75,6 +76,8 @@ export default defineEventHandler(async (event) => {
     // Body parsing failed, use default returnTo
     returnToUrl = `${config.public.appUrl}?auth=logout`;
   }
+
+  await revokeRefreshToken(event);
 
   try {
     // Construct Auth0 logout URL

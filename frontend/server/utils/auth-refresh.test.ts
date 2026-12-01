@@ -4,10 +4,10 @@
 import { mockNuxtImport } from '@nuxt/test-utils/runtime';
 import { deleteCookie, getCookie, setCookie, type H3Event } from 'h3';
 import jwt from 'jsonwebtoken';
-import { refreshTokenGrant } from 'openid-client';
+import { refreshTokenGrant, tokenRevocation } from 'openid-client';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { signRefreshCookie, verifyOrRefreshOidcToken } from './auth-refresh';
+import { revokeRefreshToken, signRefreshCookie, verifyOrRefreshOidcToken } from './auth-refresh';
 
 vi.mock('h3', async (importOriginal) => ({
   ...(await importOriginal<typeof import('h3')>()),
@@ -22,6 +22,7 @@ vi.mock('openid-client', () => ({
     expires_in: 60,
     refresh_token: 'rt-next',
   })),
+  tokenRevocation: vi.fn(async () => undefined),
 }));
 vi.mock('jwt-decode', () => ({ jwtDecode: vi.fn(() => ({ sub: 'auth0|u', sid: 'sid-1' })) }));
 
@@ -228,5 +229,30 @@ describe('session and refresh cookies cannot stand in for each other', () => {
     await verifyOrRefreshOidcToken(event);
 
     expect(refreshTokenGrant).toHaveBeenCalledWith(expect.anything(), expired);
+  });
+});
+
+describe('revokeRefreshToken', () => {
+  it('revokes the Auth0 refresh token carried in the cookie', async () => {
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).toHaveBeenCalledWith(expect.anything(), 'rt-live', {
+      token_type_hint: 'refresh_token',
+    });
+  });
+
+  it('does nothing without a refresh cookie', async () => {
+    await revokeRefreshToken(event);
+
+    expect(tokenRevocation).not.toHaveBeenCalled();
+  });
+
+  it('does not throw when Auth0 rejects the revocation', async () => {
+    cookies.insights_refresh_token = refreshCookie('rt-live');
+    vi.mocked(tokenRevocation).mockRejectedValueOnce(new Error('invalid_request'));
+
+    await expect(revokeRefreshToken(event)).resolves.toBeUndefined();
   });
 });
