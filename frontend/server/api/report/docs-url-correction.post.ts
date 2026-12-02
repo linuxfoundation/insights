@@ -1,5 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { createHash } from 'node:crypto';
+
 import { validateDocsUrl } from '~~/config/docs-url-correction';
 import { createGitHubIssue, createInternalIssue } from '~~/server/data/github/github.api';
 import { DocsReadinessRepository } from '~~/server/repo/docsReadiness.repo';
@@ -10,6 +12,7 @@ import {
 import { getAuthUsername } from '~~/server/utils/common';
 import { getCMDbPool } from '~~/server/utils/db';
 import { logError } from '~~/server/utils/log';
+import { claimQuota, REPORT_ISSUE_POLICY } from '~~/server/utils/quota';
 import {
   buildCorrectionIssueBody,
   buildCorrectionIssueTitle,
@@ -41,9 +44,10 @@ const INTERNAL_LABELS = [...CORRECTION_LABELS, 'product-support'];
  * - 400: Invalid request, or a requested URL that is not allowed
  * - 401: Authorization required
  * - 404: Project not found
+ * - 429: Quota reached, or the same correction is already pending
  * - 500: Internal server error
  * - 502: Failed to create the GitHub issue
- * - 503: Database not available
+ * - 503: Database or quota store not available
  */
 export default defineEventHandler(async (event): Promise<string> => {
   const user = event.context.user as DecodedOidcToken | undefined;
@@ -104,10 +108,20 @@ export default defineEventHandler(async (event): Promise<string> => {
     description: input.description ?? '',
   });
 
+  // One pending request per user and project, and one per project and requested URL.
+  const requested = createHash('sha256')
+    .update(input.requestedDocsUrl ?? 'no-docs')
+    .digest('hex')
+    .slice(0, 32);
+  const releaseQuota = await claimQuota(event, REPORT_ISSUE_POLICY, [
+    `docs-url-correction:${input.projectSlug}:user:${user.sub}`,
+    `docs-url-correction:${input.projectSlug}:url:${requested}`,
+  ]);
   let issueData: Awaited<ReturnType<typeof createGitHubIssue>>;
   try {
     issueData = await createGitHubIssue(title, issueBody, CORRECTION_LABELS);
   } catch (error) {
+    await releaseQuota();
     logError('docs-url-correction', 'Failed to create GitHub issue', error);
     throw createError({ statusCode: 502, statusMessage: 'Failed to create GitHub issue' });
   }

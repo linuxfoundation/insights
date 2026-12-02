@@ -5,13 +5,15 @@ import type { RedisClientType } from '@redis/client';
 import type { H3Event } from 'h3';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { getRedisClient } from './redis-client';
 import {
+  claimQuotaWith,
   claimWorkflowTrigger,
   claimWorkflowTriggerWith,
+  REPORT_ISSUE_POLICY,
   MAX_TRIGGERS_GLOBAL,
   MAX_TRIGGERS_PER_USER,
-} from './workflow-trigger-quota';
+} from './quota';
+import { getRedisClient } from './redis-client';
 
 // @ts-expect-error - stubbing the Nitro auto-import for unit tests
 global.createError = vi.fn((error) => error);
@@ -164,5 +166,45 @@ describe('claimWorkflowTrigger', () => {
     await expect(claimWorkflowTrigger(eventFor('user-1'), 'repo-b')).rejects.toMatchObject({
       statusCode: 503,
     });
+  });
+});
+
+describe('claimQuotaWith for report issues', () => {
+  let redis: RedisClientType;
+  let store: Map<string, number | string>;
+
+  beforeEach(() => {
+    ({ redis, store } = createRedisMock());
+  });
+
+  it('caps one user across both report routes, whatever address they use', async () => {
+    for (let i = 0; i < REPORT_ISSUE_POLICY.maxPerUser; i++) {
+      await claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-1', []);
+    }
+    await expect(claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-1', [])).rejects.toMatchObject({
+      statusCode: 429,
+    });
+    await expect(claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-2', [])).resolves.toBeTypeOf(
+      'function',
+    );
+  });
+
+  it('caps report issues globally across users', async () => {
+    for (let i = 0; i < REPORT_ISSUE_POLICY.maxGlobal; i++) {
+      await claimQuotaWith(redis, REPORT_ISSUE_POLICY, `user-${i}`, []);
+    }
+    await expect(claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-new', [])).rejects.toMatchObject({
+      statusCode: 429,
+    });
+  });
+
+  it('refuses a repeated correction and frees the first target when a later one is taken', async () => {
+    await claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-1', ['p:user:1', 'p:url:a']);
+
+    await expect(
+      claimQuotaWith(redis, REPORT_ISSUE_POLICY, 'user-2', ['p:user:2', 'p:url:a']),
+    ).rejects.toMatchObject({ statusCode: 429 });
+    expect(store.has('report-issue:target:p:user:2')).toBe(false);
+    expect(store.get('report-issue:user:user-2')).toBeUndefined();
   });
 });
