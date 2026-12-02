@@ -103,6 +103,8 @@ export default {
           '/api/health': { cache: false },
           // Anonymous callers choose both the image and the cache key; browsers cache it instead.
           '/api/image-proxy': { cache: false },
+          // Badge handlers cache by validated project and repos, so junk query params add no entries.
+          '/api/badge/**': { cache: false, headers: { 'cache-control': 'public, max-age=3600' } },
           '/api/events': { cache: false },
           '/api/chat/**': { cache: false },
           '/api/health/live': { cache: false },
