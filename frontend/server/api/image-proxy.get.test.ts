@@ -254,7 +254,16 @@ describe('GET /api/image-proxy', () => {
     outcomes.forEach((err) => expect(err).toEqual(outcomes[0]));
   });
 
-  it('caps the fetches one client holds without blocking another client', async () => {
+  it('queues a burst from one client so every image loads', async () => {
+    route = image(Buffer.from([3]));
+    vi.mocked(getClientIp).mockReturnValue('203.0.113.9');
+
+    const results = await Promise.all(Array.from({ length: 8 }, () => handler({} as H3Event)));
+
+    expect(results.every((r) => Buffer.isBuffer(r))).toBe(true);
+  });
+
+  it('limits one client to a share of the pool without blocking another', async () => {
     const held: ServerResponse[] = [];
     route = (req, res) => {
       if (req.url === '/slow.png') held.push(res);
@@ -262,16 +271,36 @@ describe('GET /api/image-proxy', () => {
     };
     vi.mocked(getClientIp).mockReturnValue('203.0.113.9');
     proxy(`http://images.test:${port}/slow.png`);
-    const slow = Array.from({ length: 4 }, () => handler({} as H3Event));
+    const slow = Array.from({ length: 4 + 12 }, () => handler({} as H3Event));
     await vi.waitFor(() => expect(held).toHaveLength(4));
 
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 503 });
+    expect(held).toHaveLength(4);
 
     vi.mocked(getClientIp).mockReturnValue('198.51.100.7');
     proxy(`http://images.test:${port}/fast.png`);
     expect([...(await handler({} as H3Event))]).toEqual([2]);
 
+    route = image(Buffer.from([1]));
     held.forEach((res) => image(Buffer.from([1]))({} as IncomingMessage, res));
-    await Promise.all(slow);
+    const results = await Promise.all(slow);
+    expect(results.every((r) => Buffer.isBuffer(r))).toBe(true);
+  });
+
+  it('counts every address in one IPv6 /64 as one client', async () => {
+    const held: ServerResponse[] = [];
+    route = (_req, res) => held.push(res);
+    const pending = Array.from({ length: 4 + 12 }, (_, i) => {
+      vi.mocked(getClientIp).mockReturnValue(`2001:db8:1:2::${i + 1}`);
+      return handler({} as H3Event);
+    });
+    await vi.waitFor(() => expect(held).toHaveLength(4));
+
+    vi.mocked(getClientIp).mockReturnValue('2001:db8:1:2:ffff::9');
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 503 });
+
+    route = image(Buffer.from([1]));
+    held.forEach((res) => image(Buffer.from([1]))({} as IncomingMessage, res));
+    await Promise.all(pending);
   });
 });

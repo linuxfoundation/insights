@@ -9,7 +9,7 @@ import { isIP } from 'node:net';
 import type { H3Event } from 'h3';
 
 import { isAllowedImageUrl } from '../utils/image-proxy-hosts';
-import { isPublicAddress, publicOnlyLookup } from '../utils/public-address';
+import { BlockedAddressError, publicOnlyLookup } from '../utils/public-address';
 import { getClientIp } from '../utils/rate-limiter';
 
 const MAX_REDIRECTS = 3;
@@ -19,12 +19,13 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_FETCHES = 16;
 const MAX_QUEUED_FETCHES = 32;
-// Running plus queued fetches one client may hold, so a single client cannot fill the pool.
+// Pool fetches one client may hold; its extra requests wait outside the pool, up to a limit.
 const MAX_FETCHES_PER_CLIENT = 4;
+const MAX_WAITING_PER_CLIENT = 12;
 
 let activeFetches = 0;
 const waiting: Array<() => void> = [];
-const fetchesByClient = new Map<string, number>();
+const clients = new Map<string, { held: number; waiting: Array<() => void> }>();
 
 async function acquireSlot(): Promise<boolean> {
   if (activeFetches < MAX_CONCURRENT_FETCHES) {
@@ -43,17 +44,47 @@ function releaseSlot() {
   else activeFetches--;
 }
 
+// One IPv6 holder controls a whole /64, so it counts as one client.
+function ipv6Prefix(ip: string): string {
+  const [head = '', tail] = ip.split('::');
+  const groups = head ? head.split(':') : [];
+  if (tail !== undefined) {
+    const rest = tail ? tail.split(':') : [];
+    groups.push(...Array(Math.max(0, 8 - groups.length - rest.length)).fill('0'), ...rest);
+  }
+  return `${groups
+    .slice(0, 4)
+    .map((g) => parseInt(g, 16).toString(16))
+    .join(':')}::/64`;
+}
+
 // In-process calls (OG image logos) have no socket address and are paced by the /_og rate rule.
 function clientKey(event: H3Event): string | null {
   const ip = getClientIp(event);
-  return ip === 'unknown' ? null : ip;
+  if (ip === 'unknown') return null;
+  return isIP(ip) === 6 ? ipv6Prefix(ip) : ip;
+}
+
+async function acquireClient(client: string | null): Promise<boolean> {
+  if (!client) return true;
+  let entry = clients.get(client);
+  if (!entry) clients.set(client, (entry = { held: 0, waiting: [] }));
+  if (entry.held < MAX_FETCHES_PER_CLIENT) {
+    entry.held++;
+    return true;
+  }
+  if (entry.waiting.length >= MAX_WAITING_PER_CLIENT) return false;
+  // Same hand-over as acquireSlot: held stays as is.
+  await new Promise<void>((resolve) => entry.waiting.push(resolve));
+  return true;
 }
 
 function releaseClient(client: string | null) {
-  if (!client) return;
-  const left = (fetchesByClient.get(client) ?? 1) - 1;
-  if (left > 0) fetchesByClient.set(client, left);
-  else fetchesByClient.delete(client);
+  const entry = client ? clients.get(client) : undefined;
+  if (!entry) return;
+  const next = entry.waiting.shift();
+  if (next) next();
+  else if (--entry.held === 0) clients.delete(client!);
 }
 
 const tooBusy = (event: H3Event) => {
@@ -64,13 +95,6 @@ const tooBusy = (event: H3Event) => {
 // Every upstream outcome other than a served image gets this, so callers learn nothing about remote hosts.
 const upstreamFailed = () =>
   createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
-
-// IP literals skip DNS lookup, so check them here; names are checked on resolve in publicOnlyLookup.
-function isFetchable(target: URL): boolean {
-  if (!isAllowedImageUrl(target)) return false;
-  const host = target.hostname.replace(/^\[|\]$/g, '');
-  return !isIP(host) || isPublicAddress(host);
-}
 
 function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
   const send = target.protocol === 'https:' ? httpsGet : httpGet;
@@ -84,7 +108,7 @@ function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
 // Follows redirects by hand so every hop goes through the same checks as the first request.
 async function fetchPublic(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
   for (let hop = 0; ; hop++) {
-    if (!isFetchable(target)) throw new Error('Redirect target not allowed');
+    if (!isAllowedImageUrl(target)) throw new Error('Redirect target not allowed');
     const res = await get(target, signal);
     const location = res.headers.location;
     if (!res.statusCode || res.statusCode < 300 || res.statusCode >= 400 || !location) return res;
@@ -122,16 +146,12 @@ export default defineEventHandler(async (event) => {
   }
 
   // Decided from the url text alone, so it reveals nothing about the network.
-  if (!isFetchable(parsed)) {
+  if (!isAllowedImageUrl(parsed)) {
     throw createError({ statusCode: 400, statusMessage: 'Url not allowed' });
   }
 
   const client = clientKey(event);
-  if (client) {
-    const held = fetchesByClient.get(client) ?? 0;
-    if (held >= MAX_FETCHES_PER_CLIENT) throw tooBusy(event);
-    fetchesByClient.set(client, held + 1);
-  }
+  if (!(await acquireClient(client))) throw tooBusy(event);
 
   if (!(await acquireSlot())) {
     releaseClient(client);
@@ -164,7 +184,8 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Content-Disposition', 'attachment');
     setHeader(event, 'Content-Security-Policy', "default-src 'none'; sandbox");
     return buffer;
-  } catch {
+  } catch (err: unknown) {
+    if (err instanceof BlockedAddressError) console.warn(`image-proxy: ${err.message}`);
     throw upstreamFailed();
   } finally {
     clearTimeout(timeout);
