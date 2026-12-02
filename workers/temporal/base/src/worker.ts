@@ -4,7 +4,8 @@ import fs from 'fs';
 import path from 'path';
 
 import { Config, Service } from '@crowd/archetype-standard';
-import { DbStore, getDbConnection } from '@crowd/database';
+import { IS_CLOUD_ENV } from '@crowd/common';
+import { DbConnection, DbStore, getDbInstance } from '@crowd/database';
 import { getServiceChildLogger } from '@crowd/logging';
 import { getDataConverter } from '@crowd/temporal';
 import {
@@ -99,6 +100,31 @@ export class InsightsServiceWorker extends Service {
     };
   }
 
+  // @crowd/database's getDbConnection turns off certificate checks, so build the pool here.
+  private async connect(hostVar: string, prefix: 'CM' | 'INSIGHTS'): Promise<DbConnection> {
+    const host = process.env[hostVar] as string;
+    // ESM-only package, so this CommonJS module loads it with import().
+    const { verifiedSsl } = await import('@lfx-insights/postgres-client');
+    this.log.info(
+      { host, database: process.env[`${prefix}_DB_DATABASE`] },
+      'Connecting to database!',
+    );
+
+    return getDbInstance()({
+      host,
+      port: Number(process.env[`${prefix}_DB_PORT`]),
+      user: process.env[`${prefix}_DB_USERNAME`],
+      password: process.env[`${prefix}_DB_PASSWORD`],
+      database: process.env[`${prefix}_DB_DATABASE`],
+      ssl: IS_CLOUD_ENV ? verifiedSsl(host) : false,
+      max: 20,
+      idleTimeoutMillis: 10000,
+      keepAlive: true,
+      keepAliveInitialDelayMillis: 60 * 1000,
+      application_name: `${process.env['SERVICE']}-pg`,
+    });
+  }
+
   // We first need to ensure a standard service can be initialized given the config
   // and environment variables.
   override async init(initWorker = true) {
@@ -145,63 +171,19 @@ export class InsightsServiceWorker extends Service {
     }
 
     if (this.options.postgres?.cm.enabled) {
-      try {
-        const dbConnection = await getDbConnection({
-          host: process.env['CM_DB_READ_HOST'] as string,
-          port: Number(process.env['CM_DB_PORT']),
-          user: process.env['CM_DB_USERNAME'] as string,
-          password: process.env['CM_DB_PASSWORD'] as string,
-          database: process.env['CM_DB_DATABASE'] as string,
-        });
-
-        this._cmPostgresReader = new DbStore(this.log, dbConnection);
-      } catch (err) {
-        throw new Error(err);
-      }
-
-      try {
-        const dbConnection = await getDbConnection({
-          host: process.env['CM_DB_WRITE_HOST'] as string,
-          port: Number(process.env['CM_DB_PORT']),
-          user: process.env['CM_DB_USERNAME'] as string,
-          password: process.env['CM_DB_PASSWORD'] as string,
-          database: process.env['CM_DB_DATABASE'] as string,
-        });
-
-        this._cmPostgresWriter = new DbStore(this.log, dbConnection);
-      } catch (err) {
-        throw new Error(err);
-      }
+      this._cmPostgresReader = new DbStore(this.log, await this.connect('CM_DB_READ_HOST', 'CM'));
+      this._cmPostgresWriter = new DbStore(this.log, await this.connect('CM_DB_WRITE_HOST', 'CM'));
     }
 
     if (this.options.postgres?.insights.enabled) {
-      try {
-        const dbConnection = await getDbConnection({
-          host: process.env['INSIGHTS_DB_READ_HOST'] as string,
-          port: Number(process.env['INSIGHTS_DB_PORT']),
-          user: process.env['INSIGHTS_DB_USERNAME'] as string,
-          password: process.env['INSIGHTS_DB_PASSWORD'] as string,
-          database: process.env['INSIGHTS_DB_DATABASE'] as string,
-        });
-
-        this._insightsPostgresReader = new DbStore(this.log, dbConnection);
-      } catch (err) {
-        throw new Error(err);
-      }
-
-      try {
-        const dbConnection = await getDbConnection({
-          host: process.env['INSIGHTS_DB_WRITE_HOST'] as string,
-          port: Number(process.env['INSIGHTS_DB_PORT']),
-          user: process.env['INSIGHTS_DB_USERNAME'] as string,
-          password: process.env['INSIGHTS_DB_PASSWORD'] as string,
-          database: process.env['INSIGHTS_DB_DATABASE'] as string,
-        });
-
-        this._insightsPostgresWriter = new DbStore(this.log, dbConnection);
-      } catch (err) {
-        throw new Error(err);
-      }
+      this._insightsPostgresReader = new DbStore(
+        this.log,
+        await this.connect('INSIGHTS_DB_READ_HOST', 'INSIGHTS'),
+      );
+      this._insightsPostgresWriter = new DbStore(
+        this.log,
+        await this.connect('INSIGHTS_DB_WRITE_HOST', 'INSIGHTS'),
+      );
     }
 
     if (initWorker) {
