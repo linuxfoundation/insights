@@ -8,6 +8,7 @@ import { generateObject } from 'ai';
 
 import { lfxColors } from '~/config/styles/colors';
 
+import type { ChatRunOptions } from '../types';
 import { analyzeDataForChart, shouldStackBars, normalizeDataForChart } from './analysis';
 import sampleConfig from './base-config';
 import { configSchema, outputSchema, sanitizeChartStyle } from './types';
@@ -54,6 +55,7 @@ export async function generateChartConfig(
   results: Result[],
   userQuery: string,
   routerReasoning?: string,
+  { abortSignal, onUsage }: ChatRunOptions = {},
 ): Promise<ChartConfig> {
   // Re-enable normalization to fix date formatting
   const normalizedResults = normalizeDataForChart(results);
@@ -65,8 +67,9 @@ export async function generateChartConfig(
   }
 
   try {
-    const { object } = await generateObject({
+    const { object, usage } = await generateObject({
       model,
+      abortSignal,
       output: 'object' as const,
       schema: outputSchema,
       system: `You are a data visualization expert. Create simple, effective chart configurations using the apache echarts configuration schema.
@@ -78,6 +81,7 @@ export async function generateChartConfig(
       temperature: 0.1,
       providerOptions,
     });
+    await onUsage?.(usage);
 
     const { dataMapping } = object;
     const chartConfig = sanitizeChartStyle(object.chartConfig);
@@ -133,13 +137,15 @@ export async function modifyChartConfig(
   currentConfig: Config,
   currentData: Result[],
   userRequest: string,
+  { abortSignal, onUsage }: ChatRunOptions = {},
 ): Promise<ChartConfig> {
   const normalizedData = normalizeDataForChart(currentData);
   const dataProfile = analyzeDataForChart(normalizedData, userRequest);
 
   try {
-    const { object: newConfig } = await generateObject({
+    const { object: newConfig, usage } = await generateObject({
       model,
+      abortSignal,
       output: 'object' as const,
       schema: outputSchema,
       system: 'You are a chart modification expert. Make minimal changes based on user requests.',
@@ -152,6 +158,7 @@ export async function modifyChartConfig(
       temperature: 0.1,
       providerOptions,
     });
+    await onUsage?.(usage);
 
     const { chartConfig, dataMapping } = newConfig;
     // Preserve colors if not updated

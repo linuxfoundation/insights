@@ -6,8 +6,9 @@ import { Pool } from 'pg';
 import { generateChartConfig, modifyChartConfig } from '../../../lib/chat/chart/generator';
 import { Result, Config, DataMapping } from '../../../lib/chat/chart/types';
 import { ChatRepository } from '../../repo/chat.repo';
+import { createChatAbortSignal } from '../../utils/chat-abort';
 import { assertConversationOwner } from '../../utils/chat-conversation';
-import { enforceChatQuota } from '../../utils/chat-quota';
+import { enforceChatQuota, enforceChatTokenBudget } from '../../utils/chat-quota';
 import {
   chartRequestSchema,
   MAX_CHART_BODY_BYTES,
@@ -52,6 +53,10 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
       await readChatRequest(event, chartRequestSchema, MAX_CHART_BODY_BYTES);
 
     await enforceChatQuota(event, 'chart');
+    const runOptions = {
+      onUsage: await enforceChatTokenBudget(event),
+      abortSignal: createChatAbortSignal(event),
+    };
 
     const insightsDbPool = event.context.insightsDbPool as Pool;
     const userEmail = event.context.user.email;
@@ -77,6 +82,7 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
         currentConfig as Config,
         results as Result[],
         instructions,
+        runOptions,
       );
 
       return {
@@ -98,6 +104,7 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
       results as Result[],
       userQuery,
       routerReasoning,
+      runOptions,
     );
 
     return {

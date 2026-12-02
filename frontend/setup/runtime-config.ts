@@ -63,6 +63,8 @@ export default {
   awsBedrockGuardrailVersion: 'DRAFT',
   dataCopilotDefaultSegmentId: '',
   rateLimiter: rateLimiter,
+  // Per-user daily Copilot input + output tokens; override with NUXT_CHAT_DAILY_TOKEN_BUDGET.
+  chatDailyTokenBudget: 3_000_000,
   // Local API docs build; the image overrides it with NUXT_API_DOCS_DIR (see Dockerfile).
   apiDocsDir: fileURLToPath(new URL('../../api/docs/site/.vitepress/dist', import.meta.url)),
   // These are also exposed on the client-side

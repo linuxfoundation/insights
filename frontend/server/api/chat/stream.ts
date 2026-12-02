@@ -6,8 +6,9 @@ import type { Pool } from 'pg';
 
 import { DataCopilot } from '~~/lib/chat/data-copilot';
 import { InsightsProjectsRepository } from '~~/server/repo/insightsProjects.repo';
+import { createChatAbortSignal } from '~~/server/utils/chat-abort';
 import { assertConversationOwner } from '~~/server/utils/chat-conversation';
-import { enforceChatQuota } from '~~/server/utils/chat-quota';
+import { enforceChatQuota, enforceChatTokenBudget } from '~~/server/utils/chat-quota';
 import {
   MAX_CHAT_QUESTION_LENGTH,
   MAX_STREAM_BODY_BYTES,
@@ -41,6 +42,8 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
     }
 
     await enforceChatQuota(event, 'stream');
+    const onUsage = await enforceChatTokenBudget(event);
+    const abortSignal = createChatAbortSignal(event);
 
     // Generate conversationId if not provided
     const finalConversationId = conversationId || crypto.randomUUID();
@@ -65,7 +68,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
       segmentId = config.dataCopilotDefaultSegmentId;
     }
 
-    const dataCopilot = new DataCopilot();
+    const dataCopilot = new DataCopilot({ abortSignal, onUsage });
     await dataCopilot.initialize();
 
     const stream = createUIMessageStream({

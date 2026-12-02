@@ -35,7 +35,7 @@ export class TextToSqlAgent extends BaseAgent<TextToSqlAgentInput, SqlOutput> {
    * Generate SQL query using tools and text extraction
    */
   override async execute(
-    input: TextToSqlAgentInput & { messages: any[] },
+    input: TextToSqlAgentInput & { messages: any[]; abortSignal?: AbortSignal },
   ): Promise<SqlOutput & { usage?: any }> {
     try {
       const { generateText, isStepCount } = await import('ai');
@@ -64,6 +64,7 @@ export class TextToSqlAgent extends BaseAgent<TextToSqlAgentInput, SqlOutput> {
         system: fullSystemPrompt,
         tools: workingTools,
         stopWhen: isStepCount(this.maxSteps),
+        abortSignal: input.abortSignal,
         temperature: this.temperature,
       };
 

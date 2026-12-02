@@ -120,6 +120,7 @@ export async function fetchCopilotPipe(
   name: string,
   inputs: unknown,
   scope: CopilotPipeScope,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>[]> {
   const params = buildCopilotPipeParams(name, inputs, scope);
   const token = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
@@ -131,6 +132,8 @@ export async function fetchCopilotPipe(
       query: params,
       headers: { Authorization: `Bearer ${token}` },
       timeout: COPILOT_PIPE_TIMEOUT_MS,
+      // ofetch ignores timeout when given a signal, so the deadline rides on the signal too.
+      signal: signal && AbortSignal.any([signal, AbortSignal.timeout(COPILOT_PIPE_TIMEOUT_MS)]),
     },
   );
   return (response.data ?? []).slice(0, COPILOT_PIPE_ROW_LIMIT);

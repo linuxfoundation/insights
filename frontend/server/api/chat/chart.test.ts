@@ -10,6 +10,9 @@ const mockExecutePipeInstructions = vi.fn();
 const mockGetBucketIdForProject = vi.fn();
 const mockGenerateChartConfig = vi.fn();
 const mockAssertConversationOwner = vi.fn();
+const mockEnforceChatTokenBudget = vi.fn();
+const abortSignal = new AbortController().signal;
+const recordUsage = vi.fn();
 
 vi.mock('../../../lib/chat/instructions', () => ({
   executePipeInstructions: (...args: unknown[]) => mockExecutePipeInstructions(...args),
@@ -29,7 +32,10 @@ vi.mock('../../utils/request-body', () => ({
 
 vi.mock('../../utils/chat-quota', () => ({
   enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
+  enforceChatTokenBudget: (...args: unknown[]) => mockEnforceChatTokenBudget(...args),
 }));
+
+vi.mock('../../utils/chat-abort', () => ({ createChatAbortSignal: () => abortSignal }));
 
 vi.mock('../../utils/chat-conversation', () => ({
   assertConversationOwner: (...args: unknown[]) => mockAssertConversationOwner(...args),
@@ -64,6 +70,7 @@ const pipeInstructions = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockEnforceChatTokenBudget.mockResolvedValue(recordUsage);
   mockGenerateChartConfig.mockResolvedValue({
     isMetric: false,
     config: { type: 'bar' },
@@ -98,13 +105,24 @@ describe('POST /api/chat/chart', () => {
     expect(mockGenerateChartConfig).not.toHaveBeenCalled();
   });
 
+  it('stops before generating when the daily token budget is spent', async () => {
+    mockReadBody.mockResolvedValue({ results: [{ Count: 3 }], userQuery: 'chart this' });
+    mockEnforceChatTokenBudget.mockRejectedValueOnce(createError({ statusCode: 429 }));
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockGenerateChartConfig).not.toHaveBeenCalled();
+  });
+
   it('builds the chart from the results in the body', async () => {
     const results = [{ Count: 3 }];
     mockReadBody.mockResolvedValue({ results, userQuery: 'chart this' });
 
     const res = await handler(event);
 
-    expect(mockGenerateChartConfig).toHaveBeenCalledWith(results, 'chart this', undefined);
+    expect(mockGenerateChartConfig).toHaveBeenCalledWith(results, 'chart this', undefined, {
+      abortSignal,
+      onUsage: recordUsage,
+    });
     expect(res).toMatchObject({ success: true, isModification: false });
     expect(mockExecutePipeInstructions).not.toHaveBeenCalled();
   });

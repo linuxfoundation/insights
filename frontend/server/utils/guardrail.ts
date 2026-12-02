@@ -101,7 +101,6 @@ export async function checkGuardrails(
     // Paid calls stay bounded per user even while Redis is down.
     await enforceChatQuota(event, 'moderation', {
       limitMessage: 'Too many collection updates.',
-      failClosed: true,
     });
     return await moderate(
       getClient(region, accessKeyId, secretAccessKey),

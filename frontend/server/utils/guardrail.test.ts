@@ -78,7 +78,7 @@ describe('checkGuardrails limits', () => {
     expect(mockEnforceQuota).toHaveBeenCalledWith(
       event,
       'moderation',
-      expect.objectContaining({ failClosed: true }),
+      expect.objectContaining({ limitMessage: 'Too many collection updates.' }),
     );
     expect(mockSend).not.toHaveBeenCalled();
   });

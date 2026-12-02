@@ -91,7 +91,9 @@ export abstract class BaseAgent<TInput, TOutput> {
     return 'value';
   }
 
-  async execute(input: TInput & { messages: ChatMessage[] }): Promise<TOutput & { usage?: any }> {
+  async execute(
+    input: TInput & { messages: ChatMessage[]; abortSignal?: AbortSignal },
+  ): Promise<TOutput & { usage?: any }> {
     try {
       const systemPrompt = await this.getSystemPrompt(input);
       const userPrompt = this.getUserPrompt(input);
@@ -115,6 +117,7 @@ export abstract class BaseAgent<TInput, TOutput> {
         system: fullSystemPrompt,
         tools,
         stopWhen: isStepCount(this.maxSteps),
+        abortSignal: input.abortSignal,
         ...(this.temperature !== undefined && { temperature: this.temperature }),
       };
 
