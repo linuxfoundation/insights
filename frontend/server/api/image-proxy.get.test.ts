@@ -9,10 +9,22 @@ import type { AddressInfo } from 'node:net';
 import type { H3Event } from 'h3';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getClientIp } from '../utils/rate-limiter';
+
 global.defineEventHandler = vi.fn((handler) => handler);
 global.createError = vi.fn((error) => error);
 global.getQuery = vi.fn();
 global.setHeader = vi.fn();
+
+// The test server sits on a loopback port, so let *.test names through the host policy.
+vi.mock('../utils/image-proxy-hosts', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../utils/image-proxy-hosts')>();
+  return {
+    isAllowedImageUrl: (url: URL) => url.hostname.endsWith('.test') || real.isAllowedImageUrl(url),
+  };
+});
+
+vi.mock('../utils/rate-limiter', () => ({ getClientIp: vi.fn(() => 'unknown') }));
 
 // The test server listens on loopback, which the real lookup refuses; map test names instead.
 vi.mock('../utils/public-address', async (importOriginal) => {
@@ -24,6 +36,12 @@ vi.mock('../utils/public-address', async (importOriginal) => {
       options: { all?: boolean },
       callback: (err: Error | null, address: unknown, family?: number) => void,
     ) => {
+      if (hostname === 'missing.test') {
+        return callback(
+          Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' }),
+          '',
+        );
+      }
       if (hostname !== 'images.test') return callback(new real.BlockedAddressError(hostname), '');
       if (options.all) return callback(null, [{ address: '127.0.0.1', family: 4 }]);
       return callback(null, '127.0.0.1', 4);
@@ -32,6 +50,7 @@ vi.mock('../utils/public-address', async (importOriginal) => {
 });
 
 const MAX_BYTES = 5 * 1024 * 1024;
+const UPSTREAM_FAILED = { statusCode: 502, statusMessage: 'Upstream fetch failed' };
 const CHUNK = Buffer.alloc(64 * 1024);
 
 type Route = (req: IncomingMessage, res: ServerResponse) => void;
@@ -60,6 +79,7 @@ afterAll(async () => {
 beforeEach(() => {
   requests = [];
   vi.mocked(setHeader).mockClear();
+  vi.mocked(getClientIp).mockReturnValue('unknown');
   proxy(`http://images.test:${port}/logo.png`);
 });
 
@@ -107,16 +127,16 @@ describe('GET /api/image-proxy', () => {
     },
   );
 
-  it('rejects with 413 from content-length without waiting for the body', async () => {
+  it('rejects from content-length without waiting for the body', async () => {
     route = (_req, res) => {
       res.writeHead(200, { 'content-type': 'image/png', 'content-length': String(MAX_BYTES + 1) });
       res.write(CHUNK);
     };
 
-    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 413 });
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 502 });
   });
 
-  it('stops reading an endless body just past the limit and returns 413', async () => {
+  it('stops reading an endless body just past the limit and fails', async () => {
     const state = { bytesSent: 0, closed: false };
     route = (_req, res) => {
       res.writeHead(200, { 'content-type': 'image/png' });
@@ -128,7 +148,7 @@ describe('GET /api/image-proxy', () => {
       pump();
     };
 
-    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 413 });
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 502 });
     await vi.waitFor(() => expect(state.closed).toBe(true));
     expect(state.bytesSent).toBeLessThan(2 * MAX_BYTES);
   });
@@ -166,19 +186,22 @@ describe('GET /api/image-proxy', () => {
   );
 
   it('refuses a name that resolves to a non-public address', async () => {
-    proxy('http://redis-svc/');
+    proxy('http://redis-svc.test/');
 
-    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 502 });
   });
 
   it.each([
     ['a loopback literal', (p: number) => `http://127.0.0.1:${p}/secret`],
     ['an IPv4-mapped literal', () => 'http://[::ffff:169.254.169.254]/latest'],
-    ['a name that resolves inward', () => 'http://redis-svc/'],
+    ['a name that resolves inward', () => 'http://redis-svc.test/'],
+    ['a host outside the allow-list', () => 'https://example.com/logo.png'],
+    ['our own origin', () => 'https://insights.linuxfoundation.org/api/image-proxy?url=x'],
+    ['a non-default port', () => 'https://avatars.githubusercontent.com:8080/u/1'],
   ])('refuses a redirect to %s', async (_name, target) => {
     route = redirectTo(target(port));
 
-    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+    await expect(handler({} as H3Event)).rejects.toMatchObject(UPSTREAM_FAILED);
     expect(requests).toEqual(['/logo.png']);
   });
 
@@ -199,5 +222,85 @@ describe('GET /api/image-proxy', () => {
 
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 502 });
     expect(requests).toHaveLength(4);
+  });
+
+  it.each([
+    ['a host outside the allow-list', 'https://example.com/logo.png'],
+    ['a non-default port', 'https://avatars.githubusercontent.com:8443/u/1'],
+    ['userinfo', 'https://a:b@avatars.githubusercontent.com/u/1'],
+  ])('refuses %s without connecting', async (_name, url) => {
+    proxy(url);
+
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+    expect(requests).toEqual([]);
+  });
+
+  it('answers the same for an inward name, a missing name and a non-image', async () => {
+    route = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end('<html/>');
+    };
+    const outcomes = [];
+    for (const url of [
+      'http://redis-svc.test/',
+      'http://missing.test/',
+      `http://images.test:${port}/page`,
+    ]) {
+      proxy(url);
+      outcomes.push(await handler({} as H3Event).catch((err) => err));
+    }
+
+    expect(outcomes[0]).toMatchObject(UPSTREAM_FAILED);
+    outcomes.forEach((err) => expect(err).toEqual(outcomes[0]));
+  });
+
+  it('queues a burst from one client so every image loads', async () => {
+    route = image(Buffer.from([3]));
+    vi.mocked(getClientIp).mockReturnValue('203.0.113.9');
+
+    const results = await Promise.all(Array.from({ length: 8 }, () => handler({} as H3Event)));
+
+    expect(results.every((r) => Buffer.isBuffer(r))).toBe(true);
+  });
+
+  it('limits one client to a share of the pool without blocking another', async () => {
+    const held: ServerResponse[] = [];
+    route = (req, res) => {
+      if (req.url === '/slow.png') held.push(res);
+      else image(Buffer.from([2]))(req, res);
+    };
+    vi.mocked(getClientIp).mockReturnValue('203.0.113.9');
+    proxy(`http://images.test:${port}/slow.png`);
+    const slow = Array.from({ length: 4 + 12 }, () => handler({} as H3Event));
+    await vi.waitFor(() => expect(held).toHaveLength(4));
+
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 503 });
+    expect(held).toHaveLength(4);
+
+    vi.mocked(getClientIp).mockReturnValue('198.51.100.7');
+    proxy(`http://images.test:${port}/fast.png`);
+    expect([...(await handler({} as H3Event))]).toEqual([2]);
+
+    route = image(Buffer.from([1]));
+    held.forEach((res) => image(Buffer.from([1]))({} as IncomingMessage, res));
+    const results = await Promise.all(slow);
+    expect(results.every((r) => Buffer.isBuffer(r))).toBe(true);
+  });
+
+  it('counts every address in one IPv6 /64 as one client', async () => {
+    const held: ServerResponse[] = [];
+    route = (_req, res) => held.push(res);
+    const pending = Array.from({ length: 4 + 12 }, (_, i) => {
+      vi.mocked(getClientIp).mockReturnValue(`2001:db8:1:2::${i + 1}`);
+      return handler({} as H3Event);
+    });
+    await vi.waitFor(() => expect(held).toHaveLength(4));
+
+    vi.mocked(getClientIp).mockReturnValue('2001:db8:1:2:ffff::9');
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 503 });
+
+    route = image(Buffer.from([1]));
+    held.forEach((res) => image(Buffer.from([1]))({} as IncomingMessage, res));
+    await Promise.all(pending);
   });
 });
