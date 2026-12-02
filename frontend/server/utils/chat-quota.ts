@@ -19,7 +19,10 @@ export const CHAT_QUOTAS = {
   stream: { perMinute: 10, perDay: 200 },
   chart: { perMinute: 20, perDay: 400 },
   moderation: { perMinute: 10, perDay: 100 },
+  collectionWrite: { perMinute: 20, perDay: 300 },
 } satisfies Record<string, ChatQuota>;
+
+export const COLLECTION_WRITE_LIMIT = 'Collection change limit reached.';
 
 const WINDOWS = [
   { name: 'minute', seconds: 60, limitKey: 'perMinute' },

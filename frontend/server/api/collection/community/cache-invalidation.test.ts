@@ -9,6 +9,12 @@ const mockReadBody = vi.fn();
 const mockFindById = vi.fn();
 const mockUpdate = vi.fn();
 const mockDestroy = vi.fn();
+const mockEnforceChatQuota = vi.fn();
+
+vi.mock('~~/server/utils/chat-quota', () => ({
+  COLLECTION_WRITE_LIMIT: 'limit',
+  enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
+}));
 
 vi.mock('~~/server/utils/cache', () => ({
   invalidateRouteCache: (...args: unknown[]) => mockInvalidateRouteCache(...args),
@@ -87,7 +93,9 @@ describe('collection updates and cached collection-filtered responses', () => {
     expect(mockInvalidateRouteCache).not.toHaveBeenCalled();
   });
 
-  it('clears them when a collection is deleted', async () => {
+  it('clears them when a public collection is deleted', async () => {
+    mockDestroy.mockResolvedValue({ wasPublic: true });
+
     await deleteHandler(event);
 
     expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
@@ -97,5 +105,38 @@ describe('collection updates and cached collection-filtered responses', () => {
       'apiseositemapcol',
       '__sitemap__colle',
     ]);
+  });
+
+  it('keeps them when a private collection is deleted', async () => {
+    mockDestroy.mockResolvedValue({ wasPublic: false });
+
+    await deleteHandler(event);
+
+    expect(mockDestroy).toHaveBeenCalledWith('c1', 'auth0|owner');
+    expect(mockInvalidateRouteCache).not.toHaveBeenCalled();
+  });
+});
+
+describe('collection write quota', () => {
+  it('counts updates and deletes against the per-user quota', async () => {
+    mockFindById.mockResolvedValue({ id: 'c1', name: 'List', isPrivate: true });
+    mockReadBody.mockResolvedValue({ name: 'Renamed' });
+    mockDestroy.mockResolvedValue({ wasPublic: false });
+
+    await putHandler(event);
+    await deleteHandler(event);
+
+    expect(mockEnforceChatQuota.mock.calls).toEqual([
+      [event, 'collectionWrite', { limitMessage: 'limit' }],
+      [event, 'collectionWrite', { limitMessage: 'limit' }],
+    ]);
+  });
+
+  it('stops a delete over the quota before it touches the database or cache', async () => {
+    mockEnforceChatQuota.mockRejectedValueOnce({ statusCode: 429 });
+
+    await expect(deleteHandler(event)).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockDestroy).not.toHaveBeenCalled();
+    expect(mockInvalidateRouteCache).not.toHaveBeenCalled();
   });
 });
