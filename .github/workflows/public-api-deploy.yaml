@@ -118,7 +118,7 @@ jobs:
             vulnerability-enrichment-worker:vulnerability_enrichment_worker:vulnerability-enrichment-worker; do
             IFS=: read -r service dir image <<< "$worker"
             if [ "$SELECTED" = all ] || [ "$SELECTED" = "$service" ] ||
-              [ "$(changed "production-$service" "workers/temporal/$dir" workers/temporal/base package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore init-submodules.sh submodules/crowd.dev)" = true ]; then
+              [ "$(changed "production-$service" "workers/temporal/$dir" workers/temporal/base libs/postgres-client package.json pnpm-lock.yaml pnpm-workspace.yaml .dockerignore init-submodules.sh submodules/crowd.dev)" = true ]; then
               workers=$(jq -c --arg service "$service" --arg dir "$dir" --arg image "$image" '. + [{service: $service, dir: $dir, image: $image}]' <<< "$workers")
             fi
           done

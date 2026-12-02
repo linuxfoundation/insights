@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 
+import { readdirSync } from 'node:fs';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 
@@ -24,11 +25,21 @@ vi.mock('../utils/rate-limiter', () => ({
   checkRateLimit: (...args: unknown[]) => checkRateLimitMock(...args),
 }));
 
-let handleRateLimiting: typeof import('./rate-limiter').handleRateLimiting;
+let handleRateLimiting: typeof import('./00.rate-limiter').handleRateLimiting;
 
 beforeAll(async () => {
   // Import after mocks are set so the module picks up the mocked dependencies.
-  ({ handleRateLimiting } = await import('./rate-limiter'));
+  ({ handleRateLimiting } = await import('./00.rate-limiter'));
+});
+
+// Nitro runs middleware in filename order; anything earlier (e.g. og-image lookups) would run unthrottled.
+describe('middleware order', () => {
+  it('runs the rate limiter before every other middleware', () => {
+    const middleware = readdirSync(import.meta.dirname)
+      .filter((file) => file.endsWith('.ts') && !/\.(test|spec)\.ts$/.test(file))
+      .sort((a, b) => a.localeCompare(b));
+    expect(middleware[0]).toBe('00.rate-limiter.ts');
+  });
 });
 
 const baseConfig: RateLimiterConfig = {

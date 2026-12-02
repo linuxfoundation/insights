@@ -16,6 +16,11 @@ export interface PostgresConfig {
   statementTimeoutMs?: number;
 }
 
+// pg sets no servername for an IP host, so pass host for Node to check the cert's IP SANs.
+export function verifiedSsl(host: string): { ca: string; host: string } {
+  return { ca: OCI_POSTGRES_ROOT_CA, host };
+}
+
 export function createPostgresPool(config: PostgresConfig): Pool {
   return new Pool({
     host: config.host,
@@ -27,8 +32,7 @@ export function createPostgresPool(config: PostgresConfig): Pool {
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
     statement_timeout: config.statementTimeoutMs,
-    // pg sets no servername for an IP host, so pass host for Node to check the cert's IP SANs.
-    ssl: config.ssl ? { ca: OCI_POSTGRES_ROOT_CA, host: config.host } : false,
+    ssl: config.ssl ? verifiedSsl(config.host) : false,
   });
 }
 

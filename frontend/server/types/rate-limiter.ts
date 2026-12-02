@@ -36,6 +36,12 @@ export interface RateLimitRule {
    * budget per client instead of one budget per pathname.
    */
   bucket?: string;
+
+  /**
+   * Subnet ceiling for this rule, overriding subnetLimit.maxRequests. Size it for a bucket rule,
+   * whose subnet counter is pooled across every path the rule matches.
+   */
+  subnetMaxRequests?: number;
 }
 
 /**
@@ -94,9 +100,8 @@ export interface RateLimiterConfig {
   exclusions?: RateLimitExclusion[];
 
   /**
-   * Rate limit for /24 subnets. All IPs sharing the same /24 prefix
-   * (first 3 octets) are counted together. Catches coordinated bot attacks
-   * from multiple IPs in the same subnet.
+   * Rate limit for subnets: an IPv4 /24 or an IPv6 /48. All addresses in the subnet
+   * are counted together. Catches coordinated bot attacks from many addresses in one subnet.
    * If not set, subnet-level rate limiting is disabled.
    */
   subnetLimit?: {

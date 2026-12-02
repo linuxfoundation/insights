@@ -16,7 +16,7 @@ vi.mock('h3', () => ({
 }));
 
 // Import after mocks so the module picks up the mocked dependencies.
-import { checkRateLimit, getSubnet } from './rate-limiter';
+import { checkRateLimit, getClientId, getSubnet } from './rate-limiter';
 
 interface RedisMockOptions {
   count: number;
@@ -92,12 +92,52 @@ describe('getSubnet', () => {
     expect(getSubnet('::ffff:1.2.3.4')).toBe('1.2.3');
   });
 
-  it('returns null for pure IPv6', () => {
-    expect(getSubnet('2001:db8::1')).toBe(null);
+  it('groups IPv6 on its /48', () => {
+    expect(getSubnet('2001:db8:1:2::1')).toBe('2001:db8:1::/48');
+    expect(getSubnet('2001:db8:1:ffff:aaaa::9')).toBe('2001:db8:1::/48');
+  });
+
+  it('expands compressed IPv6 and strips a zone id', () => {
+    expect(getSubnet('2001:db8::1')).toBe('2001:db8:0::/48');
+    expect(getSubnet('::')).toBe('0:0:0::/48');
+    expect(getSubnet('fe80::1%eth0')).toBe('fe80:0:0::/48');
+  });
+
+  it('treats the hex form of an IPv4-mapped address as IPv4', () => {
+    expect(getSubnet('::ffff:102:304')).toBe('1.2.3');
   });
 
   it('returns null for unknown', () => {
     expect(getSubnet('unknown')).toBe(null);
+  });
+});
+
+describe('getClientId', () => {
+  it('keeps an IPv4 address whole', () => {
+    expect(getClientId('1.2.3.4')).toBe('1.2.3.4');
+  });
+
+  it('unwraps IPv4-mapped IPv6 in dotted and hex form', () => {
+    expect(getClientId('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(getClientId('::FFFF:102:304')).toBe('1.2.3.4');
+  });
+
+  it('groups every address in one IPv6 /64', () => {
+    const ids = [
+      '2001:db8:1:2::1',
+      '2001:db8:1:2:ffff:ffff:ffff:ffff',
+      '2001:0db8:0001:0002:0:0:0:7',
+    ];
+    expect(new Set(ids.map(getClientId))).toEqual(new Set(['2001:db8:1:2::/64']));
+    expect(getClientId('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+  });
+
+  it('expands an embedded IPv4 tail that is not a mapped address', () => {
+    expect(getClientId('64:ff9b::1.2.3.4')).toBe('64:ff9b:0:0::/64');
+  });
+
+  it('ignores a zone id', () => {
+    expect(getClientId('fe80::1%eth0')).toBe(getClientId('fe80::2'));
   });
 });
 
@@ -243,8 +283,8 @@ describe('checkRateLimit', () => {
       await expectKeyedOn('10.0.10.5', { 'cf-connecting-ip': 'not-an-ip' }, '10.0.10.5');
     });
 
-    it('accepts an IPv6 cf-connecting-ip', async () => {
-      await expectKeyedOn('2001:db8::1', { 'cf-connecting-ip': '2001:db8::1' }, '10.0.10.5');
+    it('keys an IPv6 cf-connecting-ip on its /64', async () => {
+      await expectKeyedOn('2001:db8:0:0::/64', { 'cf-connecting-ip': '2001:db8::1' }, '10.0.10.5');
     });
 
     it('should strip IPv6 prefix from remoteAddress', async () => {
@@ -466,20 +506,130 @@ describe('checkRateLimit', () => {
       expect(keys[0]).toMatch(/^ratelimit:GET:bucket:widget:/);
     });
 
-    it('keeps the subnet check per pathname for a bucket rule', async () => {
+    it('pools the subnet check across every path a bucket rule matches', async () => {
       const config: RateLimiterConfig = {
         ...baseConfig,
         subnetLimit: { maxRequests: 100, windowSeconds: 60 },
         rules: [{ route: '/api/widget/*', maxRequests: 9, windowSeconds: 60, bucket: 'widget' }],
       };
+
+      const subnetKeys: unknown[] = [];
+      for (const [ip, path] of [
+        ['10.0.0.1', '/api/widget/a/b'],
+        ['10.0.0.2', '/api/widget/c/d?x=1'],
+      ]) {
+        getHeadersMock.mockReturnValue({ 'cf-connecting-ip': ip });
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        await checkRateLimit(createEvent({ path, method: 'GET' }), config, redis);
+        const keys = (redis.zAdd as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+        expect(keys[0]).toMatch(/^ratelimit:subnet:GET:bucket:widget:/);
+        expect(keys[1]).toMatch(/^ratelimit:GET:bucket:widget:/);
+        subnetKeys.push(keys[0]);
+      }
+      expect(new Set(subnetKeys).size).toBe(1);
+    });
+
+    it('applies a rule subnetMaxRequests over the global subnet limit', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        subnetLimit: { maxRequests: 100, windowSeconds: 60 },
+        rules: [
+          {
+            route: '/_og/*',
+            maxRequests: 10,
+            windowSeconds: 60,
+            bucket: 'og',
+            subnetMaxRequests: 20,
+          },
+        ],
+      };
       getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+      const redis = createRedisMock({ count: 21, oldestScore: Date.now() });
 
-      await checkRateLimit(createEvent({ path: '/api/widget/a/b', method: 'GET' }), config, redis);
+      const result = await checkRateLimit(
+        createEvent({ path: '/_og/d/a.png', method: 'GET' }),
+        config,
+        redis,
+      );
 
-      const keys = (redis.zAdd as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
-      expect(keys[0]).toMatch(/^ratelimit:subnet:GET:\/api\/widget\/a\/b:/);
-      expect(keys[1]).toMatch(/^ratelimit:GET:bucket:widget:/);
+      expect(result.allowed).toBe(false);
+      expect(result.limit).toBe(20);
+    });
+
+    it('gives /_og/* one budget per client however the render params vary', async () => {
+      const { default: appConfig } = await import('../../setup/rate-limiter');
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+
+      const clientKeys = new Set<unknown>();
+      const subnetKeys = new Set<unknown>();
+      for (const path of [
+        '/_og/d/c_Project,projectName_A,s_x.png',
+        '/_og/d/c_Project,projectName_B,s_y.png',
+      ]) {
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        const result = await checkRateLimit(createEvent({ path, method: 'GET' }), appConfig, redis);
+        expect(result.limit).toBe(10);
+        const keys = (redis.zAdd as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+        subnetKeys.add(keys[0]);
+        clientKeys.add(keys[1]);
+      }
+      expect(subnetKeys.size).toBe(1);
+      expect(clientKeys.size).toBe(1);
+
+      for (const method of ['HEAD', 'POST'] as const) {
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        const result = await checkRateLimit(
+          createEvent({ path: `/_og/d/c_Project,projectName_${method},s_z.png`, method }),
+          appConfig,
+          redis,
+        );
+        expect(result.limit).toBe(10);
+        expect((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[1]![0]).toMatch(
+          new RegExp(`^ratelimit:${method}:bucket:og-image:`),
+        );
+      }
+    });
+
+    it('keys IPv6 clients on their /64 and applies the subnet limit to their /48', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        subnetLimit: { maxRequests: 100, windowSeconds: 60 },
+      };
+
+      const keysFor = async (ip: string) => {
+        getHeadersMock.mockReturnValue({ 'cf-connecting-ip': ip });
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        await checkRateLimit(createEvent({ path: '/api/test', method: 'GET' }), config, redis);
+        return (redis.zAdd as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+      };
+
+      const a = await keysFor('2001:db8:1:2::1');
+      const b = await keysFor('2001:db8:1:2:dead:beef:0:1');
+      const c = await keysFor('2001:db8:1:3::1');
+
+      expect(a).toHaveLength(2);
+      expect(a[0]).toMatch(/^ratelimit:subnet:/);
+      expect(b).toEqual(a);
+      expect(c[0]).toBe(a[0]);
+      expect(c[1]).not.toBe(a[1]);
+    });
+
+    it('blocks an IPv6 subnet that exceeds the subnet limit', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        subnetLimit: { maxRequests: 100, windowSeconds: 60 },
+      };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '2001:db8:1:99::1' });
+      const redis = createRedisMock({ count: 101, oldestScore: Date.now() });
+
+      const result = await checkRateLimit(
+        createEvent({ path: '/api/test', method: 'GET' }),
+        config,
+        redis,
+      );
+
+      expect(result.allowed).toBe(false);
+      expect(result.limit).toBe(100);
     });
 
     it('shares one bucket across query strings on a default-limit path', async () => {
@@ -907,7 +1057,7 @@ describe('checkRateLimit', () => {
       expect(redis.zCount).toHaveBeenCalledTimes(1);
     });
 
-    it('skips subnet check for IPv6 addresses', async () => {
+    it('runs the subnet check for IPv6 addresses', async () => {
       const config: RateLimiterConfig = {
         ...baseConfig,
         subnetLimit: { maxRequests: 100, windowSeconds: 60 },
@@ -923,8 +1073,7 @@ describe('checkRateLimit', () => {
       const result = await checkRateLimit(event, config, redis);
 
       expect(result.allowed).toBe(true);
-      // Only one zCount call — subnet check skipped for IPv6
-      expect(redis.zCount).toHaveBeenCalledTimes(1);
+      expect(redis.zCount).toHaveBeenCalledTimes(2);
     });
 
     it('bypasses subnet check for excluded routes', async () => {

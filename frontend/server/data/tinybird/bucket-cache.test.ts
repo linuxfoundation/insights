@@ -7,7 +7,7 @@ import type { TinybirdResponse } from './tinybird';
 // `useStorage` is auto-imported by Nitro in real server code but isn't injected into test
 // files, and the `redis` mount it would otherwise resolve to points at a real Redis driver
 // (see setup/caching.ts) that isn't reachable in tests. Stub it globally (same convention as
-// `server/middleware/rate-limiter.test.ts`) with an in-memory stand-in so the write-coordination
+// `server/middleware/00.rate-limiter.test.ts`) with an in-memory stand-in so the write-coordination
 // tests below can control timing deterministically.
 const mockStorageStore = new Map<string, unknown>();
 const mockStorage = {

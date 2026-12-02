@@ -11,8 +11,10 @@ RUN pnpm fetch --ignore-scripts
 COPY ./submodules ./submodules
 COPY ./workers/temporal/base ./workers/temporal/base
 COPY ./workers/temporal/package_downloads_worker ./workers/temporal/package_downloads_worker
+COPY ./libs/postgres-client ./libs/postgres-client
 
 RUN pnpm i --frozen-lockfile
+RUN pnpm --filter @lfx-insights/postgres-client build
 
 FROM node:24-bookworm-slim AS runner
 
@@ -22,3 +24,4 @@ RUN npm install -g corepack@latest && corepack enable pnpm && corepack prepare p
 COPY --from=builder /usr/insights/app/node_modules ./node_modules
 COPY --from=builder /usr/insights/app/submodules ./submodules
 COPY --from=builder /usr/insights/app/workers ./workers
+COPY --from=builder /usr/insights/app/libs ./libs

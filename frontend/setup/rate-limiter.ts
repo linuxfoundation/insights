@@ -49,9 +49,11 @@ const rateLimiterConfig: RateLimiterConfig = {
     },
     {
       route: '/_og/*',
-      methods: ['GET'],
+      // no methods: nuxt-og-image and the og-image middleware handle every method
       maxRequests: 10,
       windowSeconds: 60, // stricter than the default limit to blunt bot-driven OG image render load
+      bucket: 'og-image', // one budget however the render params vary; Cloudflare serves cached images
+      subnetMaxRequests: 200,
     },
     {
       route: '/api/community/list',
@@ -77,6 +79,15 @@ const rateLimiterConfig: RateLimiterConfig = {
       maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_HEALTH_SCORE_MAX_REQUESTS || '300'),
       windowSeconds: 60,
       bucket: 'project-overview', // up to 13 Tinybird queries each; one budget across every slug
+      subnetMaxRequests: 3000,
+    },
+    {
+      route: '/api/organization-page/*',
+      methods: ['GET', 'HEAD'],
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_ORGANIZATION_PAGE_MAX_REQUESTS || '300'),
+      windowSeconds: 60,
+      bucket: 'organization-page', // 6 calls per company page; one budget across every slug
+      subnetMaxRequests: 3000,
     },
     {
       route: '/api/widget/*',
@@ -84,10 +95,11 @@ const rateLimiterConfig: RateLimiterConfig = {
       maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_WIDGET_MAX_REQUESTS || '1000'),
       windowSeconds: 60,
       bucket: 'widget', // one budget across every widget path and slug
+      subnetMaxRequests: 10000, // a project page fires about 25 widget calls, so leave room for a busy NAT
     },
   ],
 
-  // /24 subnet rate limit — catches coordinated bot attacks from multiple IPs in the same subnet
+  // IPv4 /24 or IPv6 /48 rate limit — catches coordinated bot attacks from one subnet
   subnetLimit: {
     maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_SUBNET_MAX_REQUESTS || '2000'),
     windowSeconds: parseInt(process.env.NUXT_RATE_LIMITER_SUBNET_WINDOW_SECONDS || '60'),
