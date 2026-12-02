@@ -9,12 +9,20 @@ import jwt from 'jsonwebtoken';
 import { createStorage } from 'unstorage';
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 
+import { projectListCacheOptions } from '~~/server/api/project/index';
+
 import { assertCollectionVisible } from './collection-visibility';
 
 // Pins why an owner's 200 for a private collection can never sit in a shared Nitro cache entry.
 const OWNER = 'auth0|owner';
 const PRIVATE_SLUG = 'owners-private-list';
 
+// server/api/project/index.ts uses the Nitro auto-import globals.
+await vi.hoisted(async () => {
+  const { getQuery } = await import('h3');
+  Object.assign(globalThis, { defineEventHandler: (handler: unknown) => handler, getQuery });
+});
+vi.mock('~~/server/data/tinybird/tinybird', () => ({ fetchFromTinybird: vi.fn() }));
 vi.mock('./backchannel-logout', () => ({ isSessionRevoked: async () => false }));
 vi.mock('~~/server/repo/communityCollection.repo', () => ({
   CommunityCollectionRepository: class {
@@ -81,13 +89,8 @@ describe('collection visibility inside cached handlers', () => {
         group: 'nitro/routes',
         ...caching.routeRules['/api/leaderboard'].cache,
       }),
-      // Same options as server/api/project/index.ts in production.
-      project: defineCachedEventHandler(handler, {
-        maxAge: 86400,
-        base: 'redis',
-        swr: false,
-        getKey: (event: never) => `projectlistcache${h3.getQuery(event).collectionSlug}`,
-      }),
+      // The options server/api/project/index.ts wraps itself with in production.
+      project: defineCachedEventHandler(handler, projectListCacheOptions),
     };
 
     for (const [name, inner] of Object.entries(handlers)) {
