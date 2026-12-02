@@ -18,8 +18,8 @@ SPDX-License-Identifier: MIT
 </template>
 
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query';
-import { createError, showError, useRoute } from 'nuxt/app';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
+import { createError, navigateTo, showError, useRoute } from 'nuxt/app';
 import { storeToRefs } from 'pinia';
 import { computed, onServerPrefetch, watch } from 'vue';
 
@@ -33,6 +33,7 @@ const route = useRoute();
 const { orgSlug } = route.params;
 const { organization, isOrganizationLoading } = storeToRefs(useOrganizationPageStore());
 
+const queryClient = useQueryClient();
 const queryKey = computed(() => [TanstackKey.ORGANIZATION_PAGE, orgSlug]);
 
 const { isLoading, data, suspense, isError, error } = useQuery<OrganizationProfile>({
@@ -63,6 +64,42 @@ watch(
     if (value) {
       organization.value = value;
     }
+  },
+  { immediate: true },
+);
+
+// In-app links skip the server-side redirect (server/middleware/slug-redirects.ts) for old slugs.
+watch(
+  () => data.value?.canonicalSlug,
+  async (canonicalSlug, _previous, onCleanup) => {
+    if (!import.meta.client || !canonicalSlug || canonicalSlug === orgSlug) return;
+    let stopped = false;
+    onCleanup(() => {
+      stopped = true;
+    });
+    const targetKey = [TanstackKey.ORGANIZATION_PAGE, canonicalSlug];
+    // A failed lookup must not leave an error that the target page would render without refetching.
+    const target = await queryClient
+      .fetchQuery<OrganizationProfile>({
+        queryKey: targetKey,
+        queryFn: ORGANIZATION_PAGE_API_SERVICE.fetchProfile(canonicalSlug),
+      })
+      .catch(() => {
+        queryClient.removeQueries({ queryKey: targetKey, exact: true });
+        return undefined;
+      });
+    if (stopped || route.params.orgSlug !== orgSlug || target?.canonicalSlug !== canonicalSlug) {
+      return;
+    }
+    await navigateTo(
+      {
+        name: route.name,
+        params: { ...route.params, orgSlug: canonicalSlug },
+        query: route.query,
+        hash: route.hash,
+      },
+      { replace: true },
+    );
   },
   { immediate: true },
 );

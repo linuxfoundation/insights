@@ -13,6 +13,7 @@ sources:
   - frontend/app/plugins/vue-query.ts
   - frontend/server/middleware/html-cache-control.ts
   - frontend/server/middleware/og-image.ts
+  - frontend/server/middleware/slug-redirects.ts
   - frontend/server/utils/cache.ts
   - frontend/server/data/tinybird/
   - libs/tinybird-client/src/bucket-cache.ts
@@ -63,7 +64,9 @@ or is cleared by a deploy or a manual workflow.
 - **Uncached:** auth, health, events, chat, collections, community, `/api/security/**`, `/api/report`,
   project and collection pages, the API docs, OG and image routes.
 - **Company pages** (`/company/**`, 1 day) and `/api/organization-page/**` (1 hour) turn
-  off stale-while-revalidate, so they expire in Redis at the TTL.
+  off stale-while-revalidate, so they expire in Redis at the TTL. An old company slug gets a 301
+  to the current one from `slug-redirects.ts` before the page cache is reached, with
+  `max-age=86400` so browsers re-check it after a day (an unmerge can remove the redirect).
 
 All other rules keep Nitro's default stale-while-revalidate. Past the TTL, the next request gets
 the old entry while Nitro refreshes it in the background, and those Redis keys carry no expiry, so

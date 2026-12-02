@@ -11,6 +11,7 @@ export interface OrganizationProfile {
   industry?: string[];
   membership?: string;
   website?: string;
+  canonicalSlug?: string;
 }
 
 export interface OrganizationKpis {
