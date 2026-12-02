@@ -13,9 +13,6 @@ export interface ReadQuery {
 
 // What each route-cached GET handler reads from its query; route-cache-query.test.ts keeps this exact.
 export const ROUTE_QUERIES: Record<string, ReadQuery> = {
-  '/api/badge/active-contributors': { keys: ['project', 'repos'] },
-  '/api/badge/contributors': { keys: ['project'] },
-  '/api/badge/health-score': { keys: ['project'] },
   '/api/category': { keys: ['search', 'type'], pagination: [30, 100] },
   '/api/leaderboard': {
     keys: ['collectionSlug', 'maxRank', 'search', 'slug'],
