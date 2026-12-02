@@ -576,16 +576,18 @@ describe('checkRateLimit', () => {
       expect(subnetKeys.size).toBe(1);
       expect(clientKeys.size).toBe(1);
 
-      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
-      const head = await checkRateLimit(
-        createEvent({ path: '/_og/d/c_Project,projectName_C,s_z.png', method: 'HEAD' }),
-        appConfig,
-        redis,
-      );
-      expect(head.limit).toBe(10);
-      expect((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[1]![0]).toMatch(
-        /^ratelimit:HEAD:bucket:og-image:/,
-      );
+      for (const method of ['HEAD', 'POST'] as const) {
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        const result = await checkRateLimit(
+          createEvent({ path: `/_og/d/c_Project,projectName_${method},s_z.png`, method }),
+          appConfig,
+          redis,
+        );
+        expect(result.limit).toBe(10);
+        expect((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[1]![0]).toMatch(
+          new RegExp(`^ratelimit:${method}:bucket:og-image:`),
+        );
+      }
     });
 
     it('keys IPv6 clients on their /64 and applies the subnet limit to their /48', async () => {
