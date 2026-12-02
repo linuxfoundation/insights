@@ -108,6 +108,7 @@ export class DataCopilot {
    * Initialize MCP client connection and load Tinybird tools
    */
   async initialize(): Promise<void> {
+    this.abortSignal.throwIfAborted();
     const url = new URL(this.tbMcpUrl);
 
     this.mcpClient = await createMCPClient({

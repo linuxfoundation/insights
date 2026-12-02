@@ -32,6 +32,7 @@ global.setResponseHeader = mockSetResponseHeader as unknown as typeof setRespons
 function fakeRedis() {
   const counts = new Map<string, number>();
   const client = {
+    isReady: true,
     multi: () => {
       let key = '';
       let by = 1;
@@ -109,6 +110,7 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
 
   it('rejects with 503 when a counter write fails', async () => {
     mockGetRedisClient.mockResolvedValue({
+      isReady: true,
       multi: () => {
         throw new Error('READONLY');
       },
@@ -128,6 +130,12 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('rejects with 503 at once when the cached client is not ready', async () => {
+    mockGetRedisClient.mockResolvedValue({ isReady: false });
+    await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
+    expect(mockGetRedisClient).toHaveBeenLastCalledWith('redis://test', 0, false);
   });
 
   it('rejects with 503 outside dev when no Redis URL is configured', async () => {
@@ -183,5 +191,17 @@ describe('enforceChatTokenBudget', () => {
   it('rejects with 503 when Redis is down', async () => {
     mockGetRedisClient.mockRejectedValue(new Error('down'));
     await expect(enforceChatTokenBudget(event)).rejects.toMatchObject({ statusCode: 503 });
+  });
+
+  it('reports a failed token write as 503, not a generic error', async () => {
+    const { client } = fakeRedis();
+    mockGetRedisClient.mockResolvedValue(client);
+    const record = await enforceChatTokenBudget(event);
+    client.multi = () => {
+      throw new Error('READONLY');
+    };
+    await expect(record({ inputTokens: 10, outputTokens: 5 })).rejects.toMatchObject({
+      statusCode: 503,
+    });
   });
 });

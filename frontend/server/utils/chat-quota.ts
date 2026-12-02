@@ -127,9 +127,11 @@ async function openChatQuotaStore(event: H3Event): Promise<ChatQuotaStore | null
   const rateLimiterConfig = config.rateLimiter as RateLimiterConfig;
   try {
     if (!config.redisUrl) throw new Error('redisUrl is not configured');
+    // No ready wait: an unready client fails fast instead of queueing listeners and commands.
     const redisClient = await withRedisDeadline(
-      getRedisClient(config.redisUrl, rateLimiterConfig.redisDatabase, true),
+      getRedisClient(config.redisUrl, rateLimiterConfig.redisDatabase, false),
     );
+    if (!redisClient.isReady) throw new Error('Redis is not ready');
     return {
       redisClient,
       userId,
@@ -208,9 +210,13 @@ export async function enforceChatTokenBudget(event: H3Event): Promise<ChatUsageR
   return async (usage) => {
     const tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
     if (tokens <= 0) return;
-    const total = await withRedisDeadline(
-      addChatTokens(store.redisClient, store.hashedUser, tokens),
-    );
+    let total: number;
+    try {
+      total = await withRedisDeadline(addChatTokens(store.redisClient, store.hashedUser, tokens));
+    } catch (error) {
+      console.error('Chat token budget error:', error);
+      throw quotaUnavailable();
+    }
     if (total >= budget) throw new ChatTokenBudgetError();
   };
 }

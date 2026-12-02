@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { createAmazonBedrock } from '@ai-sdk/amazon-bedrock';
-import { generateObject, type LanguageModelUsage } from 'ai';
+import { generateObject, NoObjectGeneratedError, type LanguageModelUsage } from 'ai';
 
 import { lfxColors } from '~/config/styles/colors';
 
@@ -128,6 +128,7 @@ export async function generateChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    if (NoObjectGeneratedError.isInstance(e)) usage = e.usage;
     abortSignal?.throwIfAborted();
     console.error('Chart generation failed, using fallback', e);
     // Smart fallback
@@ -175,6 +176,7 @@ export async function modifyChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    if (NoObjectGeneratedError.isInstance(e)) usage = e.usage;
     abortSignal?.throwIfAborted();
     console.error('Failed to modify chart config', e);
     throw new Error('Failed to modify chart configuration');

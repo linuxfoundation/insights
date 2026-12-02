@@ -14,7 +14,10 @@ const { mockOfetch, mockGenerateObject, mockRouterExecute, mockMcpClient } = vi.
 }));
 
 vi.mock('ofetch', () => ({ ofetch: (...args: unknown[]) => mockOfetch(...args) }));
-vi.mock('ai', () => ({ generateObject: (...args: unknown[]) => mockGenerateObject(...args) }));
+vi.mock('ai', () => ({
+  generateObject: (...args: unknown[]) => mockGenerateObject(...args),
+  NoObjectGeneratedError: { isInstance: (e: unknown) => !!(e as { usage?: unknown })?.usage },
+}));
 vi.mock('@ai-sdk/amazon-bedrock', () => ({ createAmazonBedrock: () => () => ({}) }));
 vi.mock('@ai-sdk/mcp', () => ({ createMCPClient: async () => mockMcpClient }));
 vi.mock('../agents', () => ({
@@ -118,6 +121,16 @@ describe('DataCopilot model calls', () => {
 
     expect(mockMcpClient.close).toHaveBeenCalledTimes(1);
   });
+
+  it('do not open an MCP client for a request that is already cancelled', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('Client disconnected'));
+
+    await expect(new DataCopilot({ abortSignal: controller.signal }).initialize()).rejects.toThrow(
+      'Client disconnected',
+    );
+    expect(mockMcpClient.tools).not.toHaveBeenCalled();
+  });
 });
 
 describe('chart generation', () => {
@@ -142,6 +155,16 @@ describe('chart generation', () => {
         onUsage: vi.fn().mockRejectedValue(budgetError),
       }),
     ).rejects.toBe(budgetError);
+  });
+
+  it('charges a call whose output failed validation', async () => {
+    const onUsage = vi.fn();
+    mockGenerateObject.mockRejectedValue(Object.assign(new Error('no object'), { usage }));
+
+    const chart = await generateChartConfig(results, 'monthly count', undefined, { onUsage });
+
+    expect(chart.dataMapping).toBeNull();
+    expect(onUsage).toHaveBeenCalledWith(usage);
   });
 
   it('rethrows a cancellation instead of returning a fallback chart', async () => {
