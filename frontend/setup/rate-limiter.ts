@@ -80,7 +80,7 @@ const rateLimiterConfig: RateLimiterConfig = {
     },
     {
       route: '/api/organization-page/*',
-      methods: ['GET'],
+      methods: ['GET', 'HEAD'],
       maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_ORGANIZATION_PAGE_MAX_REQUESTS || '300'),
       windowSeconds: 60,
       bucket: 'organization-page', // 6 calls per company page; one budget across every slug

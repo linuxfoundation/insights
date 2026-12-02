@@ -32,8 +32,16 @@ const decodeSegment = (segment: string): string => {
 
 // Sorts after rate-limiter.ts; 404s an unknown company before the route cache stores it.
 export default defineEventHandler(async (event) => {
-  const [, api, route, slug] = event.path.split('?')[0]!.split('/').map(decodeSegment);
+  const rawPath = event.path.split('?')[0]!;
+  const [, api, route, slug] = rawPath.split('/').map(decodeSegment);
   if (api !== 'api' || route !== 'organization-page' || slug === undefined) {
+    return;
+  }
+  // Only the plain GET/HEAD form shares the organization-page rate-limit bucket.
+  if (!rawPath.toLowerCase().startsWith('/api/organization-page/')) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid path' });
+  }
+  if (event.method !== 'GET' && event.method !== 'HEAD') {
     return;
   }
 

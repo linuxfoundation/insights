@@ -29,7 +29,7 @@ beforeEach(() => {
   mockFetchFromTinybird.mockReset();
 });
 
-const eventFor = (path: string) => ({ path }) as H3Event;
+const eventFor = (path: string, method = 'GET') => ({ path, method }) as H3Event;
 
 describe('organization page existence middleware', () => {
   it('lets requests for a known company through', async () => {
@@ -65,12 +65,17 @@ describe('organization page existence middleware', () => {
     });
   });
 
-  it('checks an encoded path prefix too', async () => {
-    mockFetchFromTinybird.mockResolvedValue({ data: [] });
-
+  it('rejects an encoded path prefix, which would skip the shared rate-limit bucket', async () => {
     await expect(handler(eventFor('/api/%6Frganization-page/made-up/kpis'))).rejects.toMatchObject({
-      statusCode: 404,
+      statusCode: 400,
     });
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
+  });
+
+  it('runs no lookup for methods outside the rate-limit bucket', async () => {
+    await handler(eventFor('/api/organization-page/made-up/kpis', 'POST'));
+
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
   });
 
   it('checks a slug hidden behind an encoded slash', async () => {
