@@ -226,11 +226,13 @@ const handler = defineEventHandler(async (event): Promise<Pagination<ProjectList
 });
 
 // No stale-while-revalidate, so a stale cached 200 cannot mask a collection filter's 404.
+export const projectListCacheOptions = {
+  maxAge: 86400,
+  base: 'redis',
+  swr: false,
+  getKey: projectListCacheKey,
+};
+
 export default process.env.NUXT_APP_ENV === 'production'
-  ? defineCachedEventHandler(handler, {
-      maxAge: 86400,
-      base: 'redis',
-      swr: false,
-      getKey: projectListCacheKey,
-    })
+  ? defineCachedEventHandler(handler, projectListCacheOptions)
   : handler;

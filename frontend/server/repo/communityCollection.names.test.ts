@@ -18,16 +18,18 @@ const clientQuery = vi.fn(async (sql: string, params: unknown[] = []) => {
   if (sql.includes('"ssoUserId" IS NULL') && sql.includes('name = $1')) {
     return { rows: curatedNames.includes(params[0] as string) ? [{}] : [] };
   }
-  if (sql.includes('FROM collections WHERE slug = $1')) {
-    return { rows: takenSlugs.includes(params[0] as string) ? [{}] : [] };
-  }
   if (sql.includes('SELECT COUNT(*)::int AS total FROM collections')) {
     return { rows: [{ total: 0 }] };
   }
   if (sql.includes('SELECT "ssoUserId"')) {
     return { rows: [{ ssoUserId: OWNER, name: currentName, description: null, isPrivate: true }] };
   }
-  if (sql.includes('INSERT INTO collections') || sql.includes('UPDATE collections')) {
+  if (sql.includes('INSERT INTO collections')) {
+    writes.push({ sql, params });
+    // The insert's NOT EXISTS guard: any row holding the slug, deleted included, blocks it.
+    return { rows: takenSlugs.includes(params[2] as string) ? [] : [{ id: ID }] };
+  }
+  if (sql.includes('UPDATE collections')) {
     writes.push({ sql, params });
     return { rows: [{ id: ID }] };
   }
@@ -50,40 +52,33 @@ beforeEach(() => {
   clientQuery.mockClear();
 });
 
-const insertedSlug = () => writes.find((w) => w.sql.includes('INSERT'))!.params[2] as string;
+const SLUG = /^my-stack-[0-9a-f]{6}$/;
+const inserts = () => writes.filter((w) => w.sql.includes('INSERT'));
+const insertedSlug = () => inserts().at(-1)!.params[2] as string;
 
 describe('create', () => {
-  it('keeps the plain slug when it is free', async () => {
+  it('always suffixes the slug, even when the plain slug is free', async () => {
     await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
-    expect(insertedSlug()).toBe('my-stack');
+    expect(insertedSlug()).toMatch(SLUG);
   });
 
-  it('suffixes the slug instead of failing when another collection holds it', async () => {
-    takenSlugs = ['my-stack'];
+  it('never reads other collections by slug before the insert', async () => {
     await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
-    expect(insertedSlug()).toMatch(/^my-stack-[0-9a-f]{6}$/);
+    const slugReads = clientQuery.mock.calls.filter(
+      ([sql]) => sql.includes('slug = $') && !sql.includes('INSERT'),
+    );
+    expect(slugReads).toHaveLength(0);
   });
 
-  it('never reuses a slug a deleted collection held', async () => {
-    takenSlugs = ['my-stack'];
-    await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
-    const slugCheck = clientQuery.mock.calls.find(([sql]) => sql.includes('WHERE slug = $1'))!;
-    expect(slugCheck[0]).not.toContain('deletedAt');
-    expect(insertedSlug()).not.toBe('my-stack');
-  });
-
-  it('draws another suffix when the first one is taken', async () => {
-    const takenSuffixes: string[] = [];
+  it('draws a new suffix when the slug unique index rejects the insert', async () => {
     const original = clientQuery.getMockImplementation()!;
     clientQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
-      const slug = params[0] as string;
-      if (sql.includes('WHERE slug = $1') && slug !== 'my-stack' && takenSuffixes.length === 0) {
-        takenSuffixes.push(slug);
-        return { rows: [{}] };
+      if (sql.includes('INSERT INTO collections') && inserts().length === 0) {
+        writes.push({ sql, params });
+        throw { code: '23505', constraint: 'idx_collections_slug_unique' };
       }
       return original(sql, params);
     });
-    takenSlugs = ['my-stack'];
 
     try {
       await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
@@ -91,11 +86,55 @@ describe('create', () => {
       clientQuery.mockImplementation(original);
     }
 
-    expect(clientQuery.mock.calls.filter(([sql]) => sql.includes('WHERE slug = $1'))).toHaveLength(
-      3,
+    expect(inserts()).toHaveLength(2);
+    expect(inserts()[0].params[2]).not.toBe(insertedSlug());
+    expect(insertedSlug()).toMatch(SLUG);
+    expect(clientQuery.mock.calls.map(([sql]) => sql)).toContain(
+      'ROLLBACK TO SAVEPOINT collection_slug',
     );
-    expect(insertedSlug()).toMatch(/^my-stack-[0-9a-f]{6}$/);
-    expect(insertedSlug()).not.toBe(takenSuffixes[0]);
+  });
+
+  it('draws a new suffix when any row, deleted included, already held the slug', async () => {
+    const original = clientQuery.getMockImplementation()!;
+    clientQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('INSERT INTO collections') && inserts().length === 0) {
+        takenSlugs = [params[2] as string];
+      }
+      return original(sql, params);
+    });
+
+    try {
+      await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
+    } finally {
+      clientQuery.mockImplementation(original);
+    }
+
+    expect(inserts()[0].sql).toContain(
+      'WHERE NOT EXISTS (SELECT 1 FROM collections WHERE slug = $3)',
+    );
+    expect(inserts()).toHaveLength(2);
+    expect(insertedSlug()).not.toBe(takenSlugs[0]);
+  });
+
+  it('does not retry other unique violations', async () => {
+    const original = clientQuery.getMockImplementation()!;
+    clientQuery.mockImplementation(async (sql: string, params: unknown[] = []) => {
+      if (sql.includes('INSERT INTO collections')) {
+        writes.push({ sql, params });
+        throw { code: '23505', constraint: 'unique_collection_name_per_owner' };
+      }
+      return original(sql, params);
+    });
+
+    try {
+      await expect(
+        repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true }),
+      ).rejects.toMatchObject({ statusCode: 409 });
+    } finally {
+      clientQuery.mockImplementation(original);
+    }
+
+    expect(inserts()).toHaveLength(1);
   });
 
   it('answers 409 for a curated collection name', async () => {
@@ -113,7 +152,7 @@ describe('update', () => {
     const write = writes.find((w) => w.sql.includes('UPDATE'))!;
     expect(write.sql).toContain('name =');
     expect(write.sql).not.toContain('slug =');
-    expect(clientQuery.mock.calls.some(([sql]) => sql.includes('WHERE slug = $1'))).toBe(false);
+    expect(clientQuery.mock.calls.some(([sql]) => sql.includes('slug = $'))).toBe(false);
   });
 
   it('keeps the slug when the name is unchanged', async () => {
