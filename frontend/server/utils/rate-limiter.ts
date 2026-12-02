@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createHash, randomUUID } from 'crypto';
-import { isIP } from 'net';
+import { isIP, isIPv4, isIPv6 } from 'net';
 
 import { RedisClientType } from '@redis/client';
 import { type H3Event, getHeaders } from 'h3';
@@ -31,21 +31,57 @@ export function getClientIp(event: H3Event): string {
   return 'unknown';
 }
 
+// Expands an IPv6 address (compressed, zone id or embedded IPv4 tail) into its eight 16-bit groups.
+function parseIPv6(ip: string): number[] | null {
+  let addr = ip.split('%')[0] ?? '';
+  if (!isIPv6(addr)) return null;
+  const v4 = addr.match(/(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b, c, d] = v4.slice(1).map(Number) as [number, number, number, number];
+    addr = `${addr.slice(0, -v4[0].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+  }
+  const [head = '', tail] = addr.split('::');
+  const headGroups = head ? head.split(':') : [];
+  const tailGroups = tail ? tail.split(':') : [];
+  const zeros =
+    tail === undefined ? [] : Array(8 - headGroups.length - tailGroups.length).fill('0');
+  return [...headGroups, ...zeros, ...tailGroups].map((group) => parseInt(group, 16));
+}
+
+// Returns the address as IPv4 (unwrapping ::ffff: mapped forms) or as IPv6 groups, or null if neither.
+function parseIp(ip: string): { v4: string } | { v6: number[] } | null {
+  if (isIPv4(ip)) return { v4: ip };
+  const groups = parseIPv6(ip);
+  if (!groups) return null;
+  if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+    const [hi = 0, lo = 0] = groups.slice(6);
+    return { v4: [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.') };
+  }
+  return { v6: groups };
+}
+
+function ipv6Prefix(groups: number[], bits: 48 | 64): string {
+  return `${groups
+    .slice(0, bits / 16)
+    .map((g) => g.toString(16))
+    .join(':')}::/${bits}`;
+}
+
+// One client is one IPv4 address or one IPv6 /64, since a single host can rotate through its /64.
+export function getClientId(ip: string): string {
+  const parsed = parseIp(ip);
+  if (!parsed) return ip;
+  return 'v4' in parsed ? parsed.v4 : ipv6Prefix(parsed.v6, 64);
+}
+
 /**
- * Extracts the /24 subnet prefix from an IPv4 address.
- * Returns null for IPv6 or unrecognized formats.
- *
- * @param ip - The client IP address
- * @returns The subnet prefix (e.g. "1.2.3" for "1.2.3.4") or null
+ * Returns the subnet a client's address belongs to: the /24 for IPv4 (e.g. "1.2.3" for "1.2.3.4")
+ * and the /48 for IPv6. Returns null for unrecognized formats.
  */
 export function getSubnet(ip: string): string | null {
-  // Strip IPv4-mapped IPv6 prefix if present (::ffff:1.2.3.4 → 1.2.3.4)
-  const cleaned = ip.replace(/^::ffff:/, '');
-  const parts = cleaned.split('.');
-  if (parts.length === 4 && parts.every((p) => p !== '')) {
-    return parts.slice(0, 3).join('.');
-  }
-  return null;
+  const parsed = parseIp(ip);
+  if (!parsed) return null;
+  return 'v4' in parsed ? parsed.v4.split('.').slice(0, 3).join('.') : ipv6Prefix(parsed.v6, 48);
 }
 
 /**
@@ -61,8 +97,7 @@ export function getSubnet(ip: string): string | null {
  * @returns The hashed client IP address
  */
 function getHashedClientIp(event: H3Event, secret: string): string {
-  const ip = getClientIp(event);
-  const input = `${ip}:${secret}`;
+  const input = `${getClientId(getClientIp(event))}:${secret}`;
   return createHash('sha256').update(input).digest('hex');
 }
 
@@ -172,8 +207,8 @@ function isExcluded(event: H3Event, exclusions: RateLimitExclusion[]): boolean {
 }
 
 /**
- * Hashes the /24 subnet of the client IP, salted with a secret.
- * Returns null if the IP is not IPv4 (subnet limiting is skipped).
+ * Hashes the subnet (/24 for IPv4, /48 for IPv6) of the client IP, salted with a secret.
+ * Returns null if the IP is unrecognized (subnet limiting is skipped).
  *
  * @param event - The H3 event object
  * @param secret - Secret to salt the hash
@@ -286,11 +321,13 @@ export async function checkRateLimit(
   const maxRequests = matchingRule?.maxRequests ?? rateLimiterConfig.defaultLimit.maxRequests;
   const windowSeconds = matchingRule?.windowSeconds ?? rateLimiterConfig.defaultLimit.windowSeconds;
 
-  // Create a unique key for this route + method combination
-  // Key on the pathname so a changing query string or trailing slash never opens a fresh bucket
+  // Key on the pathname so a changing query string or trailing slash never opens a fresh bucket;
+  // a rule bucket pools every path it matches so new slugs, widgets or OG params add no budget
   const path = normalizePath(event.path);
   const method = event.method.toUpperCase();
-  const key = `${method}:${path}`;
+  const key = matchingRule?.bucket
+    ? `${method}:bucket:${matchingRule.bucket}`
+    : `${method}:${path}`;
 
   // Subnet check first — rejects coordinated bot traffic before touching per-IP counters
   if (rateLimiterConfig.subnetLimit) {
@@ -299,7 +336,7 @@ export async function checkRateLimit(
       const subnetResult = await checkRateLimitInRedis(
         hashedSubnet,
         `subnet:${key}`,
-        rateLimiterConfig.subnetLimit.maxRequests,
+        matchingRule?.subnetMaxRequests ?? rateLimiterConfig.subnetLimit.maxRequests,
         rateLimiterConfig.subnetLimit.windowSeconds,
         redisClient,
       );
@@ -309,7 +346,5 @@ export async function checkRateLimit(
     }
   }
 
-  // Per-IP check; a rule bucket pools every path it matches so new slugs or widgets add no budget
-  const clientKey = matchingRule?.bucket ? `${method}:bucket:${matchingRule.bucket}` : key;
-  return checkRateLimitInRedis(hashedIp, clientKey, maxRequests, windowSeconds, redisClient);
+  return checkRateLimitInRedis(hashedIp, key, maxRequests, windowSeconds, redisClient);
 }
