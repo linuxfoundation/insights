@@ -5,7 +5,12 @@ import { Type } from '@sinclair/typebox';
 
 import { fetchPipe } from '../../../clients/tinybird.js';
 import { NotFoundError } from '../../../lib/errors.js';
-import { findOrganizationProfile, OrganizationParams } from '../../../lib/organizations.js';
+import {
+  findOrganizationProfile,
+  movedOrganization,
+  OrganizationMoved,
+  OrganizationParams,
+} from '../../../lib/organizations.js';
 import { isCount } from '../../../lib/security.js';
 
 const pipePath = '/v0/pipes/org_page_kpis.json';
@@ -78,11 +83,15 @@ const metricsRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           'An organization without code contributions or maintainer roles in the windows gets zeros. ' +
           'An unknown organization, or one whose affiliations are blocked, returns 404.',
         params: OrganizationParams,
-        response: { 200: OrganizationMetrics },
+        response: { 200: OrganizationMetrics, 308: OrganizationMoved },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { slug } = request.params;
+      const moved = await movedOrganization(request, reply, slug);
+      if (moved) {
+        return moved;
+      }
       const [row] = await fetchPipe<KpisRow>(request, pipePath, { orgSlug: slug }, isKpisRow);
       if (row) {
         return {

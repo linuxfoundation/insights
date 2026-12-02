@@ -4,7 +4,12 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
 
 import { NotFoundError } from '../../../lib/errors.js';
-import { findOrganizationProfile, OrganizationParams } from '../../../lib/organizations.js';
+import {
+  findOrganizationProfile,
+  movedOrganization,
+  OrganizationMoved,
+  OrganizationParams,
+} from '../../../lib/organizations.js';
 import { nullableString } from '../../../schemas/common.js';
 
 const orNull = (value: string | null) => value || null;
@@ -46,11 +51,15 @@ const organizationRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           "Organization-level numbers come from the organization's other endpoints. " +
           'An unknown organization, or one whose affiliations are blocked, returns 404.',
         params: OrganizationParams,
-        response: { 200: OrganizationProfile },
+        response: { 200: OrganizationProfile, 308: OrganizationMoved },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { slug } = request.params;
+      const moved = await movedOrganization(request, reply, slug);
+      if (moved) {
+        return moved;
+      }
       const row = await findOrganizationProfile(request, slug);
       if (!row) {
         throw new NotFoundError('Organization not found');

@@ -231,6 +231,21 @@ describe('response cache', () => {
     expect(lookups()).toEqual(['miss', 'hit']);
   });
 
+  it('never stores a redirect for an earlier organization slug', async () => {
+    mockFetch.mockImplementation(
+      tinybirdStub(() => [{ ...microsoftRow, canonicalSlug: 'microsoft-corporation' }]),
+    );
+
+    const first = await get(organizationRoute, token, premium);
+    const second = await get(organizationRoute, token, premium);
+
+    expect(first.statusCode).toBe(308);
+    expect(second.statusCode).toBe(308);
+    expect(second.headers.location).toBe('/v1-alpha/organizations/microsoft-corporation');
+    expect(redis.sets).toEqual([]);
+    expect(lookups()).toEqual(['miss', 'miss']);
+  });
+
   it('shares one entry across unknown query params', async () => {
     await get(organizationRoute, token, premium);
     const tinybirdCalls = mockFetch.mock.calls.length;

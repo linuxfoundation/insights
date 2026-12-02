@@ -173,11 +173,15 @@ async function fromTinybird<T>(
   request: RequestLog,
   path: string,
   call: () => Promise<T>,
+  optional = false,
 ): Promise<T> {
   try {
     return await inCallerSlot(request.username, abandoned(request), call);
   } catch (err: unknown) {
-    failedRequests.add(request);
+    // An optional query's failure leaves the request's other queries running.
+    if (!optional) {
+      failedRequests.add(request);
+    }
     if (!alreadyCounted(err)) {
       countError(path, err);
     }
@@ -204,16 +208,22 @@ function fetchGuarded<T>(
   params: TinybirdQuery,
   isRow: (row: T) => boolean,
   method: 'fetch' | 'post',
+  optional = false,
 ): Promise<T[]> {
   // A missing API_TB_* variable throws here, outside the 503 mapping, so it stays a 500.
   const client = getTinybirdClient();
-  return fromTinybird(request, path, async () => {
-    const { data } = await client[method]<T[]>(path, params);
-    if (!Array.isArray(data) || !data.every(isRow)) {
-      throw new TinybirdInvalidResponseError('Tinybird returned rows of an unexpected shape');
-    }
-    return data;
-  });
+  return fromTinybird(
+    request,
+    path,
+    async () => {
+      const { data } = await client[method]<T[]>(path, params);
+      if (!Array.isArray(data) || !data.every(isRow)) {
+        throw new TinybirdInvalidResponseError('Tinybird returned rows of an unexpected shape');
+      }
+      return data;
+    },
+    optional,
+  );
 }
 
 // POST keeps unbounded id lists out of the URL, which upstream proxies cap in length.
@@ -224,6 +234,17 @@ export function postPipe<T>(
   isRow: (row: T) => boolean,
 ): Promise<T[]> {
   return fetchGuarded(request, path, params, isRow, 'post');
+}
+
+// For a lookup the request can answer without: its failure still logs and counts, but doesn't
+// abandon the request's other queries.
+export function fetchOptionalPipe<T>(
+  request: RequestLog,
+  path: string,
+  params: TinybirdQuery,
+  isRow: (row: T) => boolean,
+): Promise<T[]> {
+  return fetchGuarded(request, path, params, isRow, 'fetch', true);
 }
 
 export async function fetchPipe<T>(

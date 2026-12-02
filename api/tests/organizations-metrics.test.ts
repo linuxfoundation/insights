@@ -64,13 +64,13 @@ describe('GET /v1-alpha/organizations/{slug}/metrics', () => {
     });
   });
 
-  it('reads the KPIs by slug without a profile lookup', async () => {
+  it('reads the KPIs by slug after one profile lookup for a moved slug', async () => {
     await get(route);
 
     const calls = callsTo(pipePath);
     expect(calls).toHaveLength(1);
     expect(calls[0]?.searchParams.get('orgSlug')).toBe('microsoft');
-    expect(callsTo(profilePath)).toHaveLength(0);
+    expect(callsTo(profilePath)).toHaveLength(1);
   });
 
   it('returns a negative change when fewer people contributed', async () => {

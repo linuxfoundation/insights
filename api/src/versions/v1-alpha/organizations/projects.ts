@@ -5,7 +5,12 @@ import { type Static, Type } from '@sinclair/typebox';
 
 import { fetchPipe } from '../../../clients/tinybird.js';
 import { NotFoundError } from '../../../lib/errors.js';
-import { findOrganizationProfile, OrganizationParams } from '../../../lib/organizations.js';
+import {
+  findOrganizationProfile,
+  movedOrganization,
+  OrganizationMoved,
+  OrganizationParams,
+} from '../../../lib/organizations.js';
 import { pipeWindow, requestedPage, toPage } from '../../../lib/pagination.js';
 import { dataEnum, isCount, isString } from '../../../lib/security.js';
 import { nullableString, paginated, PaginationQuery } from '../../../schemas/common.js';
@@ -88,11 +93,15 @@ const projectsRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           'An unknown organization, or one whose affiliations are blocked, returns 404.',
         params: OrganizationParams,
         querystring: PaginationQuery,
-        response: { 200: OrganizationProjects },
+        response: { 200: OrganizationProjects, 308: OrganizationMoved },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const { slug } = request.params;
+      const moved = await movedOrganization(request, reply, slug);
+      if (moved) {
+        return moved;
+      }
       const page = requestedPage(request.query);
       const rows = await fetchPipe<ProjectRow>(
         request,

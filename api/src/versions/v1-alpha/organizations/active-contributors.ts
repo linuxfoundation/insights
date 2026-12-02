@@ -3,7 +3,12 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
 
-import { fetchOrganizationYears, OrganizationParams } from '../../../lib/organizations.js';
+import {
+  fetchOrganizationYears,
+  movedOrganization,
+  OrganizationMoved,
+  OrganizationParams,
+} from '../../../lib/organizations.js';
 import { BucketBounds } from '../../../schemas/common.js';
 
 const pipePath = '/v0/pipes/org_page_contributors_timeseries.json';
@@ -40,10 +45,14 @@ const activeContributorsRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           'The figures are recomputed once a day. ' +
           'An unknown organization, or one whose affiliations are blocked, returns 404.',
         params: OrganizationParams,
-        response: { 200: OrganizationActiveContributors },
+        response: { 200: OrganizationActiveContributors, 308: OrganizationMoved },
       },
     },
-    async (request) => {
+    async (request, reply) => {
+      const moved = await movedOrganization(request, reply, request.params.slug);
+      if (moved) {
+        return moved;
+      }
       const years = await fetchOrganizationYears(
         request,
         request.params.slug,

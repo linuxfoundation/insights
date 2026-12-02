@@ -6,7 +6,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { TinybirdQueueFullError, TinybirdQueueTimeoutError } from '@lfx-insights/tinybird-client';
 
 import { createInMemoryBucketCache } from '../src/clients/bucket-cache.js';
-import { fetchPipe, getTinybirdClient, postPipe, withBucket } from '../src/clients/tinybird.js';
+import {
+  fetchOptionalPipe,
+  fetchPipe,
+  getTinybirdClient,
+  postPipe,
+  withBucket,
+} from '../src/clients/tinybird.js';
 import { UpstreamUnavailableError } from '../src/lib/errors.js';
 
 const tinybirdHost = 'https://tinybird.test';
@@ -171,6 +177,47 @@ describe('fetchPipe (AC3)', () => {
     expect(err).toBeInstanceOf(UpstreamUnavailableError);
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]?.[1])).toContain(pipePath);
+  });
+});
+
+// A caller identity turns on the abandon check, which skips queries of a request that already failed.
+describe('fetchOptionalPipe', () => {
+  const optionalPath = '/v0/pipes/org_page_profile.json';
+  const isRow = (row: Row) => typeof row.activityCount === 'number';
+
+  function callerRequest() {
+    const { request, error, warn } = fakeRequest();
+    return { request: { ...request, username: 'jdoe' }, error, warn };
+  }
+
+  it("lets the request's other queries run after it fails", async () => {
+    serve({
+      [optionalPath]: () => tinybirdRows([{ detail: upstreamDetail }]),
+      [pipePath]: () => tinybirdRows([{ activityCount: 5 }]),
+    });
+    const { request, error } = callerRequest();
+
+    const err = await rejectionOf(fetchOptionalPipe<Row>(request, optionalPath, {}, isRow));
+    const rows = await fetchPipe<Row>(request, pipePath, { bucketId: 3 }, isRow);
+
+    expect(err).toBeInstanceOf(UpstreamUnavailableError);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(rows).toEqual([{ activityCount: 5 }]);
+    expect(callsTo(pipePath)).toHaveLength(1);
+  });
+
+  it('is unlike a failed fetchPipe, which abandons the next query', async () => {
+    serve({
+      [optionalPath]: () => tinybirdRows([{ detail: upstreamDetail }]),
+      [pipePath]: () => tinybirdRows([{ activityCount: 5 }]),
+    });
+    const { request } = callerRequest();
+
+    await rejectionOf(fetchPipe<Row>(request, optionalPath, {}, isRow));
+    const err = await rejectionOf(fetchPipe<Row>(request, pipePath, { bucketId: 3 }, isRow));
+
+    expect(err).toBeInstanceOf(UpstreamUnavailableError);
+    expect(callsTo(pipePath)).toHaveLength(0);
   });
 });
 
