@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { createPostgresPool, type Pool } from '@lfx-insights/postgres-client';
+import { createCallerSlots } from '@lfx-insights/tinybird-client';
 
 import { requiredEnv } from '../env.js';
 import { UpstreamUnavailableError } from '../lib/errors.js';
@@ -9,7 +10,6 @@ import {
   AbandonedQueryError,
   CallerQueueFullError,
   CallerQueueTimeoutError,
-  createCallerSlots,
 } from './caller-slots.js';
 import type { RequestLog } from './tinybird.js';
 
