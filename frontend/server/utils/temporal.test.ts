@@ -5,7 +5,7 @@ import { defaultPayloadConverter } from '@temporalio/common';
 import { decode } from '@temporalio/common/lib/encoding.js';
 import { describe, expect, it } from 'vitest';
 
-import { EncryptionCodec, parsePreviousEncryptionKeys } from './temporal';
+import { EncryptionCodec, createDataConverter, parsePreviousEncryptionKeys } from './temporal';
 
 const OLD_KEY = 'old-key-0123456789abcdef01234567';
 const NEW_KEY = 'new-key-fedcba9876543210fedcba98';
@@ -56,5 +56,31 @@ describe('EncryptionCodec', () => {
     await expect(retired.decode([writtenBeforeRotation!])).rejects.toThrow(
       'Unable to find key for keyId: old',
     );
+  });
+});
+
+describe('createDataConverter', () => {
+  it('refuses to build a converter without a key or key id', async () => {
+    await expect(createDataConverter('current', '', {})).rejects.toThrow(
+      'NUXT_TEMPORAL_ENCRYPTION_KEY_ID and NUXT_TEMPORAL_ENCRYPTION_KEY must be set',
+    );
+    await expect(createDataConverter('', NEW_KEY, {})).rejects.toThrow('must be set');
+  });
+
+  it('rejects a malformed key without echoing it', async () => {
+    const badKey = 'too-short-key-material';
+    const result = createDataConverter('current', badKey, {});
+    await expect(result).rejects.toThrow('Temporal encryption keys must be valid AES-GCM keys');
+    await expect(createDataConverter('current', NEW_KEY, { old: badKey })).rejects.not.toThrow(
+      badKey,
+    );
+  });
+
+  it('marks encoded payloads binary/encrypted', async () => {
+    const converter = await createDataConverter('current', NEW_KEY, {});
+    const [encoded] = await converter.payloadCodecs![0]!.encode([payload()]);
+
+    expect(decode(encoded!.metadata?.['encoding'])).toBe('binary/encrypted');
+    expect(Buffer.from(encoded!.data!).toString()).not.toContain('world');
   });
 });

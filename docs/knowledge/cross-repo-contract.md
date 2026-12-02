@@ -236,6 +236,12 @@ not: `frontend/server/utils/temporal.ts` contains its own `EncryptionCodec` impl
 must stay wire-compatible with CDP's, including the `encryption-key-id` metadata key and the
 encryption keys themselves. A change to CDP's codec will not show up as a diff on this side.
 
+Neither side sends plaintext payloads outside local development. The workers refuse to start
+without `INSIGHTS_TEMPORAL_ENCRYPTION_KEY_ID` and `INSIGHTS_TEMPORAL_ENCRYPTION_KEY`. The Nuxt
+server, unless it runs as `nuxt dev`, refuses to create a Temporal client without
+`NUXT_TEMPORAL_ENCRYPTION_KEY_ID` and `NUXT_TEMPORAL_ENCRYPTION_KEY`, or when a key is not a valid
+AES-GCM key, so the endpoints that start workflows return 500 and start nothing.
+
 Both codecs encrypt with the current key and also decrypt with previous keys, given as a JSON object
 of key id to key: `NUXT_TEMPORAL_ENCRYPTION_KEYS_PREVIOUS` on the Nuxt server and
 `INSIGHTS_TEMPORAL_ENCRYPTION_KEYS_PREVIOUS` on the workers, which copy it to
