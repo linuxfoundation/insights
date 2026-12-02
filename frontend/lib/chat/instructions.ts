@@ -4,6 +4,11 @@
 import { ofetch } from 'ofetch';
 
 import { evaluateFormula } from './formula';
+import {
+  buildScopedCopilotSql,
+  COPILOT_SQL_MAX_EXECUTION_SECONDS,
+  COPILOT_SQL_ROW_LIMIT,
+} from './sql-guard';
 import type { OutputColumn, PipeInstructions, TextToSqlInstructions } from './types';
 
 function computeFormulaColumn(
@@ -203,7 +208,10 @@ export async function executePipeInstructions(
 }
 
 // Function to execute a SQL query via TinyBird's Query API
-export async function executeTextToSqlInstructions(query: TextToSqlInstructions): Promise<any[]> {
+export async function executeTextToSqlInstructions(
+  query: TextToSqlInstructions,
+  segmentId: string,
+): Promise<any[]> {
   const tinybirdBaseUrl = process.env.NUXT_TINYBIRD_BASE_URL;
   const tinybirdToken = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
 
@@ -215,7 +223,7 @@ export async function executeTextToSqlInstructions(query: TextToSqlInstructions)
     // Execute the SQL query via TinyBird's Query API
     // TinyBird expects the query as URL-encoded form data
     const params = new URLSearchParams();
-    const finalQuery = `${query} FORMAT JSON`;
+    const finalQuery = `${buildScopedCopilotSql(query, segmentId)} FORMAT JSON`;
     params.append('q', finalQuery);
 
     const response = await ofetch(`${tinybirdBaseUrl}/v0/sql`, {
@@ -225,10 +233,11 @@ export async function executeTextToSqlInstructions(query: TextToSqlInstructions)
         'Content-Type': 'application/x-www-form-urlencoded',
       },
       body: params.toString(),
+      timeout: (COPILOT_SQL_MAX_EXECUTION_SECONDS + 5) * 1000,
     });
 
     // TinyBird SQL API response format has data array
-    return response.data || [];
+    return (response.data || []).slice(0, COPILOT_SQL_ROW_LIMIT);
   } catch (error: any) {
     console.error('❌ Error executing SQL query:', error);
     // Log more details about the error
