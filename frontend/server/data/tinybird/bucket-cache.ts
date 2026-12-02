@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { TinybirdInvalidResponseError } from '@lfx-insights/tinybird-client';
+import { PROJECT_SLUG_PATTERN } from '~~/server/utils/project-slug';
 
 import type { TinybirdResponse } from './tinybird';
 
@@ -11,9 +12,6 @@ import type { TinybirdResponse } from './tinybird';
  * Only used when Redis is available.
  */
 const inFlightRequests = new Map<string, Promise<number | null>>();
-
-// Project slugs are alphanumeric with . _ - (longest today is 65 chars), so none alias in storage.
-const PROJECT_SLUG_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /** Per-key invalidation counters so a stale in-flight write can't repopulate a just-cleared cache entry. */
 const invalidationGenerations = new Map<string, number>();

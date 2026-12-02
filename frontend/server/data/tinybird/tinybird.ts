@@ -5,6 +5,7 @@ import { DateTime } from 'luxon';
 import {
   createTinybirdClient,
   TinybirdClientError,
+  TinybirdEmptyScopeError,
   TinybirdQueueFullError,
   TinybirdQueueTimeoutError,
   type TinybirdLogLevel,
@@ -76,6 +77,9 @@ function isLocalQueueRejection(err: TinybirdClientError): boolean {
 
 function toH3Error(err: unknown, target: string): never {
   if (err instanceof TinybirdClientError) {
+    if (err instanceof TinybirdEmptyScopeError) {
+      throw createError({ statusCode: 400, statusMessage: 'Missing project or collection' });
+    }
     if (isLocalQueueRejection(err)) {
       throw createError({
         statusCode: err.statusCode,

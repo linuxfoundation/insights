@@ -4,6 +4,7 @@ import { AdaptiveSemaphore } from './adaptive-semaphore.js';
 import { createBucketCache } from './bucket-cache.js';
 import {
   TinybirdClientError,
+  TinybirdEmptyScopeError,
   TinybirdInvalidResponseError,
   TinybirdProjectNotFoundError,
   TinybirdQueueFullError,
@@ -58,6 +59,18 @@ function stripTrailingSlashes(url: string): string {
   let end = url.length;
   while (end > 0 && url[end - 1] === '/') end--;
   return url.slice(0, end);
+}
+
+const SCOPE_KEYS = ['project', 'slug', 'collectionSlug'] as const;
+
+// buildQueryString drops '' values, so an empty scope would silently become an unscoped pipe call.
+function assertScopeNotEmpty(query: TinybirdQuery): void {
+  for (const key of SCOPE_KEYS) {
+    const value = query[key];
+    if (typeof value === 'string' && value.trim() === '') {
+      throw new TinybirdEmptyScopeError(key);
+    }
+  }
 }
 
 function buildQueryString(query: TinybirdQuery): string {
@@ -226,6 +239,8 @@ export function createTinybirdClient(config: TinybirdClientConfig): TinybirdClie
     path: string,
     query: TinybirdQuery,
   ): Promise<TinybirdResponse<T>> {
+    assertScopeNotEmpty(query);
+
     // Resolve bucket routing for project queries
     if (
       query.project &&
@@ -284,6 +299,7 @@ export function createTinybirdClient(config: TinybirdClientConfig): TinybirdClie
     path: string,
     params: TinybirdQuery,
   ): Promise<TinybirdResponse<T>> {
+    assertScopeNotEmpty(params);
     const url = `${baseUrl}${path}`;
     const body = buildBodyString(params);
 

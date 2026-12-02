@@ -195,6 +195,32 @@ describe('createTinybirdClient — fetch()', () => {
     await expect(client.post('/mock-path', {})).rejects.toMatchObject({ statusCode: 503 });
     expect(mockFetch).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    ['project', { project: '' }],
+    ['slug', { slug: '  ' }],
+    ['collectionSlug', { collectionSlug: '' }],
+  ])('rejects an empty %s scope without calling Tinybird', async (_key, query) => {
+    const client = createTinybirdClient({ baseUrl: BASE_URL, token: TOKEN });
+
+    await expect(client.fetch('/v0/pipes/health_score_stars.json', query)).rejects.toMatchObject({
+      name: 'TinybirdEmptyScopeError',
+      statusCode: 400,
+    });
+    await expect(client.post('/v0/pipes/health_score_stars.json', query)).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it('still sends an unscoped query when the scope key is omitted', async () => {
+    const client = createTinybirdClient({ baseUrl: BASE_URL, token: TOKEN });
+
+    await client.fetch('/v0/pipes/projects_list.json', { project: undefined, limit: 10 });
+
+    const [url] = mockFetch.mock.calls[0] as [string];
+    expect(url).toBe(`${BASE_URL}/v0/pipes/projects_list.json?limit=10`);
+  });
 });
 
 describe('createTinybirdClient — wrapRequest', () => {
