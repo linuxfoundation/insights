@@ -50,6 +50,7 @@ Instructions:
 6. **IMPORTANT: Always add LIMIT 100 to your query unless a specific limit is mentioned**
 7. Query only these tables: ${COPILOT_SQL_TABLES.join(', ')}. Rows are limited to the current project automatically.
 8. Do not quote identifiers with double quotes or backticks; use plain aliases such as total_prs.
+9. Join tables with JOIN ... ON/USING (no comma joins), define CTEs only in the leading WITH, and don't use SQL keywords as aliases or CTE names.
 
 CRITICAL: After understanding the schema, stop using tools and write the SQL query!
 

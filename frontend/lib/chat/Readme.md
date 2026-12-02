@@ -186,7 +186,7 @@ The instruction execution layer provides functions to execute the instructions g
 
 #### `executeTextToSqlInstructions(query: TextToSqlInstructions, segmentId: string)`
 
-1. Checks and rewrites the query with `buildScopedCopilotSql` (`sql-guard.ts`): one `SELECT` over the allowed tables (`COPILOT_SQL_TABLES`), each project table narrowed to `segmentId`, at most 1000 rows and 30 s
+1. Parses the query with `buildScopedCopilotSql` (`sql-guard.ts`) and prints a new one from the parse: one `SELECT` over the allowed tables (`COPILOT_SQL_TABLES`), each project table narrowed to `segmentId`, CTEs renamed, at most 1000 rows and 30 s. Only the printed query reaches Tinybird, so the tables it reads are exactly the ones the parser saw
 2. Throws `CopilotSqlRejectedError` for a query the check refuses, without calling Tinybird
 3. Executes the rewritten query via Tinybird's Query API and returns at most 1000 rows
 
