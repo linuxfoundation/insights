@@ -161,10 +161,55 @@ export const outputSchema = z.object({
 
 export type Config = z.infer<typeof configSchema>;
 
-// Keeps only allow-listed keys; anything that fails the schema is not rendered.
+// Colour and font values end up in inline CSS (ECharts tooltip), so only plain values pass.
+const COLOR =
+  /^(#[0-9a-f]{3,4}|#[0-9a-f]{6}|#[0-9a-f]{8}|(rgb|hsl)a?\(\s*-?[\d.]+%?(\s*,\s*-?[\d.]+%?){2,3}\s*\)|[a-z]{3,20})$/i;
+const FONT_FAMILY = /^[A-Za-z0-9 ,-]{1,100}$/;
+const FONT_WEIGHT = /^(normal|bold|bolder|lighter|[1-9]00)$/;
+
+const isColor = (value: unknown) => typeof value === 'string' && COLOR.test(value);
+
+const cleanTextStyle = (style?: {
+  color?: string;
+  fontFamily?: string;
+  fontWeight?: string | number;
+}) => {
+  if (!style) return;
+  if (style.color !== undefined && !isColor(style.color)) delete style.color;
+  if (style.fontFamily !== undefined && !FONT_FAMILY.test(style.fontFamily))
+    delete style.fontFamily;
+  if (typeof style.fontWeight === 'string' && !FONT_WEIGHT.test(style.fontWeight)) {
+    delete style.fontWeight;
+  }
+};
+
+/**
+ * Drops colour and font values that aren't plain CSS values; an invalid palette falls back
+ * to the default one.
+ */
+export const sanitizeChartStyle = <T extends Config>(config: T): T => {
+  const clean = structuredClone(config);
+  if (clean.color && !clean.color.every(isColor)) delete clean.color;
+  if (clean.backgroundColor !== undefined && !isColor(clean.backgroundColor)) {
+    delete clean.backgroundColor;
+  }
+  for (const series of clean.series) {
+    if (series.color !== undefined && !isColor(series.color)) delete series.color;
+  }
+  cleanTextStyle(clean.title?.textStyle);
+  cleanTextStyle(clean.legend?.textStyle);
+  for (const axes of [clean.xAxis, clean.yAxis]) {
+    for (const axis of Array.isArray(axes) ? axes : axes ? [axes] : []) {
+      cleanTextStyle(axis.axisLabel);
+    }
+  }
+  return clean;
+};
+
+// Keeps only allow-listed keys and plain style values; anything that fails is not rendered.
 export const parseChartConfig = (raw: unknown): Config | null => {
   const parsed = configSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
+  return parsed.success ? sanitizeChartStyle(parsed.data) : null;
 };
 export type AxisConfig = z.infer<typeof axisSchema>;
 export type EChartsSeriesConfig = z.infer<typeof echartsSeriesSchema>;
