@@ -56,6 +56,9 @@ export interface LockedCollectionState {
 
 export const MAX_COLLECTIONS_PER_USER = 100;
 
+const SLUG_UNIQUE_INDEX = 'idx_collections_slug_unique';
+const MAX_SLUG_ATTEMPTS = 5;
+
 export class CommunityCollectionRepository {
   constructor(private pool: Pool) {}
 
@@ -81,18 +84,8 @@ export class CommunityCollectionRepository {
       }
 
       await this.assertNameNotCurated(client, input.name);
-      const slug = await this.availableSlug(client, input.name);
 
-      const collectionResult = await client.query(
-        `
-        INSERT INTO collections (name, description, slug, "isPrivate", "ssoUserId", starred)
-        VALUES ($1, $2, $3, $4, $5, false)
-        RETURNING *
-      `,
-        [input.name, input.description ?? null, slug, input.isPrivate ?? false, input.ssoUserId],
-      );
-
-      collectionId = collectionResult.rows[0].id;
+      collectionId = await this.insertWithRandomSlug(client, input);
 
       if (input.projects?.length) {
         await this.connectProjects(client, collectionId, input.projects);
@@ -600,13 +593,35 @@ export class CommunityCollectionRepository {
     }
   }
 
-  // Suffixes taken slugs, deleted rows included, since Tinybird keeps mapping a freed slug.
-  private async availableSlug(client: PoolClient, name: string): Promise<string> {
-    const base = generateSlug(name);
-    for (let slug = base; ; slug = `${base}-${randomBytes(3).toString('hex')}`) {
-      const taken = await client.query(`SELECT 1 FROM collections WHERE slug = $1 LIMIT 1`, [slug]);
-      if (taken.rows.length === 0) return slug;
+  // Community slugs always get a random suffix, so the slug never depends on other users' collections.
+  private async insertWithRandomSlug(
+    client: PoolClient,
+    input: CreateCommunityCollectionInput,
+  ): Promise<string> {
+    for (let attempt = 1; attempt <= MAX_SLUG_ATTEMPTS; attempt++) {
+      const slug = [generateSlug(input.name), randomBytes(3).toString('hex')]
+        .filter(Boolean)
+        .join('-');
+      await client.query('SAVEPOINT collection_slug');
+      try {
+        // Deleted rows count too: Tinybird keeps mapping a freed slug.
+        const result = await client.query(
+          `
+          INSERT INTO collections (name, description, slug, "isPrivate", "ssoUserId", starred)
+          SELECT $1, $2, $3, $4, $5, false
+          WHERE NOT EXISTS (SELECT 1 FROM collections WHERE slug = $3)
+          RETURNING id
+        `,
+          [input.name, input.description ?? null, slug, input.isPrivate ?? false, input.ssoUserId],
+        );
+        await client.query('RELEASE SAVEPOINT collection_slug');
+        if (result.rows.length > 0) return result.rows[0].id;
+      } catch (error) {
+        await client.query('ROLLBACK TO SAVEPOINT collection_slug');
+        if ((error as { constraint?: string })?.constraint !== SLUG_UNIQUE_INDEX) throw error;
+      }
     }
+    throw createError({ statusCode: 500, statusMessage: 'Could not allocate a collection slug' });
   }
 
   // Unlocked read of the owner's row, so slow work can run before update() takes the lock.
