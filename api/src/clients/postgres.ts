@@ -1,13 +1,24 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { createPostgresPool, type Pool } from '@lfx-insights/postgres-client';
+import { createCallerSlots } from '@lfx-insights/tinybird-client';
 
 import { requiredEnv } from '../env.js';
 import { UpstreamUnavailableError } from '../lib/errors.js';
 import { timing } from '../metrics.js';
+import {
+  AbandonedQueryError,
+  CallerQueueFullError,
+  CallerQueueTimeoutError,
+} from './caller-slots.js';
 import type { RequestLog } from './tinybird.js';
 
 let pool: Pool | undefined;
+
+// Each LFID holds at most 2 of the pool's 20 connections at once, so one caller can't starve the rest.
+export const CM_CALLER_SLOTS = 2;
+const cmSlots = createCallerSlots({ slots: CM_CALLER_SLOTS, queueLimit: 10, waitMs: 5_000 });
+export const cmSlotsInUse = cmSlots.inUse;
 
 export const cmDbEnv = [
   'API_CM_DB_HOST',
@@ -62,15 +73,27 @@ export async function queryCm<T>(
 ): Promise<T[]> {
   const started = performance.now();
   try {
-    const result = await getCmPool().query(sql, params);
+    const result = await cmSlots.run(
+      request.username,
+      () => request.raw?.socket?.destroyed === true,
+      () => getCmPool().query(sql, params),
+    );
     timing('postgres.duration', performance.now() - started, { query_name: name, outcome: 'ok' });
     return result.rows as T[];
   } catch (err: unknown) {
+    const local =
+      err instanceof CallerQueueFullError ||
+      err instanceof CallerQueueTimeoutError ||
+      err instanceof AbandonedQueryError;
     timing('postgres.duration', performance.now() - started, {
       query_name: name,
-      outcome: 'error',
+      outcome: local ? 'rejected' : 'error',
     });
-    request.log.error({ err }, 'CM database query failed');
+    if (local) {
+      request.log.warn({ err }, 'CM database query rejected by the caller queue');
+    } else {
+      request.log.error({ err }, 'CM database query failed');
+    }
     throw new UpstreamUnavailableError();
   }
 }

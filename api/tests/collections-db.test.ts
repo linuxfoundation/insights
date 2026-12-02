@@ -79,6 +79,29 @@ describe('listCollections', () => {
 
     await expect(listCollections(log, baseQuery)).resolves.toEqual([{ id: 'a' }]);
   });
+
+  it.each([
+    ['projectCount', '"collectionsInsightsProjects"'],
+    ['likeCount', '"collectionLikes"'],
+  ] as const)('sorts the page by %s from one grouped pass', async (field, table) => {
+    await listCollections(log, { ...baseQuery, sort: { field, direction: 'desc' } });
+
+    const paging = normalized().match(/FROM \( (SELECT c\.id FROM collections c .*?) \) page/)?.[1];
+    expect(paging).toContain(`FROM ${table}`);
+    expect(paging).toContain('GROUP BY');
+    expect(paging).toContain('ORDER BY COALESCE(counts.n, 0) DESC, c.id ASC LIMIT $1 OFFSET $2');
+    expect(paging).not.toContain('= c.id AND');
+  });
+
+  it('pages ids first, so skipped rows never run the per-row aggregates', async () => {
+    await listCollections(log, { ...baseQuery, offset: 1_000_000 });
+
+    const paging = normalized().match(/FROM \( (SELECT c\.id FROM collections c .*?) \) page/)?.[1];
+    expect(paging).toContain('LIMIT $1 OFFSET $2');
+    expect(paging).not.toContain('json_agg');
+    expect(paging).not.toContain('collectionsRepositories');
+    expect(paging).not.toContain('collectionLikes');
+  });
 });
 
 describe('findCollection', () => {

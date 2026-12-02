@@ -19,7 +19,7 @@ vi.mock('@lfx-insights/postgres-client', async (importOriginal) => ({
 }));
 
 import { buildApp } from '../src/app.js';
-import { closeCmPool, queryCm } from '../src/clients/postgres.js';
+import { closeCmPool, CM_CALLER_SLOTS, cmSlotsInUse, queryCm } from '../src/clients/postgres.js';
 import { UpstreamUnavailableError } from '../src/lib/errors.js';
 
 const cmEnv = {
@@ -220,6 +220,62 @@ describe('queryCm', () => {
       queryCm(log, 'SELECT id FROM collections WHERE slug = $1', ['cncf'], 'test'),
     ).resolves.toEqual([{ id: 'a' }]);
     expect(pg.query).toHaveBeenCalledWith('SELECT id FROM collections WHERE slug = $1', ['cncf']);
+  });
+
+  it("caps one caller's concurrent queries while another caller's still run", async () => {
+    stubCmEnv();
+    let finish!: () => void;
+    const slow = new Promise<{ rows: unknown[] }>((done) => {
+      finish = () => done({ rows: [] });
+    });
+    pg.query.mockImplementation((sql: string) =>
+      sql === 'slow' ? slow : Promise.resolve({ rows: [{ id: 'b' }] }),
+    );
+    const heavy = { log: { error: vi.fn() }, username: 'heavy' } as never;
+    const other = { log: { error: vi.fn() }, username: 'other' } as never;
+
+    const running = Array.from({ length: CM_CALLER_SLOTS + 1 }, () =>
+      queryCm(heavy, 'slow', [], 'test'),
+    );
+    await new Promise((done) => setImmediate(done));
+
+    expect(pg.query).toHaveBeenCalledTimes(CM_CALLER_SLOTS);
+    expect(cmSlotsInUse('heavy')).toBe(CM_CALLER_SLOTS);
+    await expect(queryCm(other, 'fast', [], 'test')).resolves.toEqual([{ id: 'b' }]);
+
+    finish();
+    await Promise.all(running);
+    expect(pg.query).toHaveBeenCalledTimes(CM_CALLER_SLOTS + 2);
+    expect(cmSlotsInUse('heavy')).toBe(0);
+  });
+
+  it('answers 503 and logs a warning once a caller fills its queue', async () => {
+    stubCmEnv();
+    const distribution = vi.spyOn(tracer.dogstatsd, 'distribution');
+    let finish!: () => void;
+    const slow = new Promise<{ rows: unknown[] }>((done) => {
+      finish = () => done({ rows: [] });
+    });
+    pg.query.mockReturnValue(slow);
+    const warn = vi.fn();
+    const error = vi.fn();
+    const flooding = { log: { warn, error }, username: 'flooding' } as never;
+
+    // 2 running and 10 waiting fill the caller's share; the next one is refused.
+    const held = Array.from({ length: 12 }, () => queryCm(flooding, 'slow', [], 'test'));
+    await expect(queryCm(flooding, 'slow', [], 'test')).rejects.toBeInstanceOf(
+      UpstreamUnavailableError,
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+    expect(distribution.mock.calls.at(-1)?.[2]).toEqual({
+      query_name: 'test',
+      outcome: 'rejected',
+    });
+    finish();
+    await Promise.all(held);
+    distribution.mockRestore();
   });
 
   it('turns a driver failure into a 503', async () => {
