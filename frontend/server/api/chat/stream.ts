@@ -27,7 +27,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
   setHeader(event, 'Connection', 'close');
 
   const config = useRuntimeConfig();
-  // Created first so the deadline also covers the body read and quota checks.
+  // Started first so the deadline counts from request start; the body reader does not observe it.
   const abortSignal = createChatAbortSignal(event);
 
   try {
