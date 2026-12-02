@@ -61,6 +61,7 @@ const rowsByWeekday = (rows: any[], dateOf: (row: any) => unknown): Map<number, 
 export async function executePipeInstructions(
   instructions: PipeInstructions,
   scope: CopilotPipeScope,
+  signal?: AbortSignal,
 ): Promise<any[]> {
   // Reject the whole plan before any request if it names a pipe outside the allow-list.
   for (const pipeInstruction of instructions.pipes) assertCopilotPipe(pipeInstruction.name);
@@ -74,9 +75,11 @@ export async function executePipeInstructions(
         pipeInstruction.name,
         pipeInstruction.inputs,
         scope,
+        signal,
       );
     } catch (error) {
       if (error instanceof CopilotPipeRejectedError) throw error;
+      signal?.throwIfAborted();
       console.error(`Error executing pipe ${pipeInstruction.name}:`, error);
       pipeResults[pipeInstruction.id] = [];
     }
@@ -217,6 +220,7 @@ export async function executePipeInstructions(
 export async function executeTextToSqlInstructions(
   query: TextToSqlInstructions,
   segmentId: string,
+  signal?: AbortSignal,
 ): Promise<any[]> {
   const tinybirdBaseUrl = process.env.NUXT_TINYBIRD_BASE_URL;
   const tinybirdToken = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
@@ -240,6 +244,12 @@ export async function executeTextToSqlInstructions(
       },
       body: params.toString(),
       timeout: (COPILOT_SQL_MAX_EXECUTION_SECONDS + 5) * 1000,
+      signal:
+        signal &&
+        AbortSignal.any([
+          signal,
+          AbortSignal.timeout((COPILOT_SQL_MAX_EXECUTION_SECONDS + 5) * 1000),
+        ]),
     });
 
     // TinyBird SQL API response format has data array

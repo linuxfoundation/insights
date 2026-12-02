@@ -1,13 +1,21 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { UIMessageStreamWriter } from 'ai';
+import type { LanguageModelUsage, UIMessageStreamWriter } from 'ai';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 
 import type { ChatResponse } from '~~/server/repo/chat.repo';
 
 import { RouterDecisionAction } from './enums';
+
+export type ChatUsageRecorder = (usage?: Partial<LanguageModelUsage>) => Promise<void>;
+
+// Per-request cancellation and token accounting for model calls.
+export interface ChatRunOptions {
+  abortSignal?: AbortSignal;
+  onUsage?: ChatUsageRecorder;
+}
 
 // ============================================
 // Pipe Instruction Types

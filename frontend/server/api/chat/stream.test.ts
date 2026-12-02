@@ -8,6 +8,11 @@ const mockReadChatRequest = vi.fn();
 const mockAssertConversationOwner = vi.fn();
 const mockStreamingHandler = vi.fn();
 const mockCreateUIMessageStream = vi.fn();
+const mockEnforceChatQuota = vi.fn();
+const mockEnforceChatTokenBudget = vi.fn();
+const mockCopilotOptions = vi.fn();
+const abortSignal = new AbortController().signal;
+const recordUsage = vi.fn();
 
 vi.mock('ai', () => ({
   createUIMessageStream: (...args: unknown[]) => mockCreateUIMessageStream(...args),
@@ -16,13 +21,20 @@ vi.mock('ai', () => ({
 
 vi.mock('~~/lib/chat/data-copilot', () => ({
   DataCopilot: class {
+    constructor(options: unknown) {
+      mockCopilotOptions(options);
+    }
     initialize = vi.fn();
     streamingAgentRequestHandler = mockStreamingHandler;
   },
 }));
 
 vi.mock('~~/server/repo/insightsProjects.repo', () => ({ InsightsProjectsRepository: vi.fn() }));
-vi.mock('~~/server/utils/chat-quota', () => ({ enforceChatQuota: vi.fn() }));
+vi.mock('~~/server/utils/chat-quota', () => ({
+  enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
+  enforceChatTokenBudget: (...args: unknown[]) => mockEnforceChatTokenBudget(...args),
+}));
+vi.mock('~~/server/utils/chat-abort', () => ({ createChatAbortSignal: () => abortSignal }));
 vi.mock('~~/server/utils/chat-conversation', () => ({
   assertConversationOwner: (...args: unknown[]) => mockAssertConversationOwner(...args),
 }));
@@ -58,6 +70,7 @@ beforeEach(() => {
     projectSlug: 'k8s',
   });
   mockCreateUIMessageStream.mockImplementation(({ execute }) => execute({ writer: {} }));
+  mockEnforceChatTokenBudget.mockResolvedValue(recordUsage);
 });
 
 describe('POST /api/chat/stream', () => {
@@ -75,5 +88,22 @@ describe('POST /api/chat/stream', () => {
     expect(mockStreamingHandler).toHaveBeenCalledWith(
       expect.objectContaining({ conversationId, userEmail: 'me@example.com' }),
     );
+  });
+
+  it.each([
+    ['quota', mockEnforceChatQuota, 429],
+    ['quota store', mockEnforceChatQuota, 503],
+    ['token budget', mockEnforceChatTokenBudget, 429],
+  ])('stops before the agent loop when the %s check fails', async (_label, check, status) => {
+    check.mockRejectedValueOnce(createError({ statusCode: status }));
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: status });
+    expect(mockStreamingHandler).not.toHaveBeenCalled();
+  });
+
+  it('runs the agent loop with the request abort signal and token recorder', async () => {
+    await handler(event);
+
+    expect(mockCopilotOptions).toHaveBeenCalledWith({ abortSignal, onUsage: recordUsage });
   });
 });

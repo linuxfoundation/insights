@@ -4,10 +4,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { createAmazonBedrock } from '@ai-sdk/amazon-bedrock';
-import { generateObject } from 'ai';
+import { generateObject, NoObjectGeneratedError, type LanguageModelUsage } from 'ai';
 
 import { lfxColors } from '~/config/styles/colors';
 
+import type { ChatRunOptions } from '../types';
 import { analyzeDataForChart, shouldStackBars, normalizeDataForChart } from './analysis';
 import sampleConfig from './base-config';
 import { configSchema, outputSchema, sanitizeChartStyle } from './types';
@@ -54,6 +55,7 @@ export async function generateChartConfig(
   results: Result[],
   userQuery: string,
   routerReasoning?: string,
+  { abortSignal, onUsage }: ChatRunOptions = {},
 ): Promise<ChartConfig> {
   // Re-enable normalization to fix date formatting
   const normalizedResults = normalizeDataForChart(results);
@@ -64,9 +66,11 @@ export async function generateChartConfig(
     return { config: null, dataMapping: null, isMetric: true };
   }
 
+  let usage: LanguageModelUsage | undefined;
   try {
-    const { object } = await generateObject({
+    const result = await generateObject({
       model,
+      abortSignal,
       output: 'object' as const,
       schema: outputSchema,
       system: `You are a data visualization expert. Create simple, effective chart configurations using the apache echarts configuration schema.
@@ -78,6 +82,8 @@ export async function generateChartConfig(
       temperature: 0.1,
       providerOptions,
     });
+    usage = result.usage;
+    const { object } = result;
 
     const { dataMapping } = object;
     const chartConfig = sanitizeChartStyle(object.chartConfig);
@@ -122,10 +128,15 @@ export async function generateChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    if (NoObjectGeneratedError.isInstance(e)) usage = e.usage;
+    abortSignal?.throwIfAborted();
     console.error('Chart generation failed, using fallback', e);
     // Smart fallback
     const fallbackConfig = generateFallbackConfig(dataProfile);
     return { config: fallbackConfig, dataMapping: null };
+  } finally {
+    // Outside the catch so a spent budget or failed write reaches the route.
+    await onUsage?.(usage);
   }
 }
 
@@ -133,13 +144,16 @@ export async function modifyChartConfig(
   currentConfig: Config,
   currentData: Result[],
   userRequest: string,
+  { abortSignal, onUsage }: ChatRunOptions = {},
 ): Promise<ChartConfig> {
   const normalizedData = normalizeDataForChart(currentData);
   const dataProfile = analyzeDataForChart(normalizedData, userRequest);
 
+  let usage: LanguageModelUsage | undefined;
   try {
-    const { object: newConfig } = await generateObject({
+    const result = await generateObject({
       model,
+      abortSignal,
       output: 'object' as const,
       schema: outputSchema,
       system: 'You are a chart modification expert. Make minimal changes based on user requests.',
@@ -152,8 +166,9 @@ export async function modifyChartConfig(
       temperature: 0.1,
       providerOptions,
     });
+    usage = result.usage;
 
-    const { chartConfig, dataMapping } = newConfig;
+    const { chartConfig, dataMapping } = result.object;
     // Preserve colors if not updated
     if (!chartConfig.color) {
       chartConfig.color = currentConfig.color;
@@ -161,8 +176,12 @@ export async function modifyChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    if (NoObjectGeneratedError.isInstance(e)) usage = e.usage;
+    abortSignal?.throwIfAborted();
     console.error('Failed to modify chart config', e);
     throw new Error('Failed to modify chart configuration');
+  } finally {
+    await onUsage?.(usage);
   }
 }
 

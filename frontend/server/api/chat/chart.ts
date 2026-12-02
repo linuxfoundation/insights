@@ -6,8 +6,13 @@ import { Pool } from 'pg';
 import { generateChartConfig, modifyChartConfig } from '../../../lib/chat/chart/generator';
 import { Result, Config, DataMapping } from '../../../lib/chat/chart/types';
 import { ChatRepository } from '../../repo/chat.repo';
+import { createChatAbortSignal } from '../../utils/chat-abort';
 import { assertConversationOwner } from '../../utils/chat-conversation';
-import { enforceChatQuota } from '../../utils/chat-quota';
+import {
+  ChatTokenBudgetError,
+  enforceChatQuota,
+  enforceChatTokenBudget,
+} from '../../utils/chat-quota';
 import {
   chartRequestSchema,
   MAX_CHART_BODY_BYTES,
@@ -47,11 +52,13 @@ interface ChartConfigResponse {
 }
 
 export default defineEventHandler(async (event): Promise<ChartConfigResponse | Error> => {
+  const abortSignal = createChatAbortSignal(event);
   try {
     const { results, userQuery, currentConfig, instructions, conversationId } =
       await readChatRequest(event, chartRequestSchema, MAX_CHART_BODY_BYTES);
 
-    await enforceChatQuota(event, 'chart');
+    await enforceChatQuota(event, 'chart', { failClosed: true });
+    const runOptions = { onUsage: await enforceChatTokenBudget(event), abortSignal };
 
     const insightsDbPool = event.context.insightsDbPool as Pool;
     const userEmail = event.context.user.email;
@@ -77,6 +84,7 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
         currentConfig as Config,
         results as Result[],
         instructions,
+        runOptions,
       );
 
       return {
@@ -98,6 +106,7 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
       results as Result[],
       userQuery,
       routerReasoning,
+      runOptions,
     );
 
     return {
@@ -109,6 +118,13 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
     };
   } catch (error) {
     if (isError(error)) throw error;
+    if (error instanceof ChatTokenBudgetError) {
+      throw createError({
+        statusCode: 429,
+        statusMessage: 'Too Many Requests',
+        message: error.message,
+      });
+    }
     console.error('Chart generation/modification error:', error);
     throw createError({ statusCode: 500, statusMessage: 'Failed to process chart request' });
   }

@@ -19,6 +19,8 @@ import type {
   AgentResponseCompleteParams,
   AuditorAgentInput,
   ChatMessage,
+  ChatRunOptions,
+  ChatUsageRecorder,
   DataCopilotQueryInput,
   PipeAgentInput,
   PipeAgentStreamInput,
@@ -87,7 +89,16 @@ export class DataCopilot {
   /** Maximum number of SQL execution retry attempts */
   private readonly MAX_SQL_RETRIES = 2;
 
-  constructor() {
+  /** Stops every model call and Tinybird fetch once the request is cancelled or over budget */
+  private readonly abortController = new AbortController();
+  private readonly abortSignal: AbortSignal;
+  private readonly onUsage?: ChatRunOptions['onUsage'];
+
+  constructor({ abortSignal, onUsage }: ChatRunOptions = {}) {
+    this.abortSignal = abortSignal
+      ? AbortSignal.any([abortSignal, this.abortController.signal])
+      : this.abortController.signal;
+    this.onUsage = onUsage;
     this.sonnetModel = bedrock(this.BEDROCK_SONNET_MODEL_ID);
     this.opusModel = bedrock(this.BEDROCK_OPUS_MODEL_ID);
     this.tbMcpUrl = `https://mcp.tinybird.co?token=${process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN}&host=${process.env.NUXT_TINYBIRD_BASE_URL}`;
@@ -97,15 +108,22 @@ export class DataCopilot {
    * Initialize MCP client connection and load Tinybird tools
    */
   async initialize(): Promise<void> {
+    this.abortSignal.throwIfAborted();
     const url = new URL(this.tbMcpUrl);
 
     this.mcpClient = await createMCPClient({
       transport: new StreamableHTTPClientTransport(url, {
         sessionId: `session_${Date.now()}`,
       }),
+      initializationOptions: { signal: this.abortSignal },
+    });
+    // Closing the client rejects pending MCP requests, including tool discovery below.
+    this.abortSignal.addEventListener('abort', () => void this.mcpClient.close().catch(() => {}), {
+      once: true,
     });
 
     const allTools = await this.mcpClient.tools({});
+    this.abortSignal.throwIfAborted();
 
     // Filter out tools with empty descriptions — Bedrock rejects them with a validation error
     this.tbTools = Object.fromEntries(
@@ -132,10 +150,14 @@ export class DataCopilot {
     try {
       const response = await ofetch(
         `${tinybirdBaseUrl}/v0/pipes/project_buckets.json?project=${encodeURIComponent(project)}`,
-        { headers: { Authorization: `Bearer ${tinybirdToken}` }, timeout: 10000 },
+        {
+          headers: { Authorization: `Bearer ${tinybirdToken}` },
+          signal: AbortSignal.any([this.abortSignal, AbortSignal.timeout(10000)]),
+        },
       );
       this.bucketId = response.data?.[0]?.bucketId ?? null;
     } catch (error) {
+      this.abortSignal.throwIfAborted();
       console.error(`[DataCopilot] Failed to fetch bucketId for "${project}":`, error);
       this.bucketId = null;
     }
@@ -180,7 +202,7 @@ export class DataCopilot {
         ...executeQuery,
         execute: async ({ sql }: { sql?: unknown }) => {
           if (typeof sql !== 'string') throw new Error('Query rejected: sql must be a string');
-          return executeTextToSqlInstructions(sql, segmentId);
+          return executeTextToSqlInstructions(sql, segmentId, this.abortSignal);
         },
       };
     }
@@ -252,6 +274,26 @@ export class DataCopilot {
   }
 
   /**
+   * Counts a model step against the user's token budget; cancels the run when it is spent
+   */
+  private readonly recordUsage: ChatUsageRecorder = async (usage) => {
+    try {
+      await this.onUsage?.(usage);
+    } catch (error) {
+      this.abortController.abort(error);
+      throw error;
+    }
+  };
+
+  /**
+   * Stops the run if the last model step was cancelled or spent the budget
+   */
+  private checkpoint<T>(output: T): T {
+    this.abortSignal.throwIfAborted();
+    return output;
+  }
+
+  /**
    * Track an agent execution step
    */
   private async trackAgentStep(
@@ -310,18 +352,22 @@ export class DataCopilot {
     previousWasClarification,
   }: Omit<RouterAgentInput, 'toolsOverview' | 'model' | 'tools'>) {
     const agent = new RouterAgent();
-    return agent.execute({
-      model: this.sonnetModel,
-      messages,
-      tools: this.tbTools,
-      toolsOverview: this.toolsOverview,
-      date,
-      projectName,
-      pipe,
-      parametersString,
-      segmentId,
-      previousWasClarification,
-    });
+    return this.checkpoint(
+      await agent.execute({
+        abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
+        model: this.sonnetModel,
+        messages,
+        tools: this.tbTools,
+        toolsOverview: this.toolsOverview,
+        date,
+        projectName,
+        pipe,
+        parametersString,
+        segmentId,
+        previousWasClarification,
+      }),
+    );
   }
 
   /**
@@ -351,17 +397,21 @@ export class DataCopilot {
     delete followUpTools['execute_query'];
 
     const agent = new TextToSqlAgent();
-    return agent.execute({
-      model: this.opusModel,
-      messages,
-      tools: followUpTools,
-      date,
-      projectName,
-      pipe,
-      parametersString,
-      segmentId,
-      reformulatedQuestion,
-    });
+    return this.checkpoint(
+      await agent.execute({
+        abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
+        model: this.opusModel,
+        messages,
+        tools: followUpTools,
+        date,
+        projectName,
+        pipe,
+        parametersString,
+        segmentId,
+        reformulatedQuestion,
+      }),
+    );
   }
 
   /**
@@ -398,25 +448,29 @@ export class DataCopilot {
           !!this.bucketId && this.tbTools[toolName]?.execute
             ? {
                 ...this.tbTools[toolName],
-                execute: async (params: any) =>
-                  tool.execute({ bucketId: this.bucketId, ...params }),
+                execute: async (params: any, options: unknown) =>
+                  tool.execute({ bucketId: this.bucketId, ...params }, options),
               }
             : tool;
       }
     }
     const agent = new PipeAgent();
-    return agent.execute({
-      model: this.sonnetModel,
-      messages,
-      tools: followUpTools,
-      date,
-      projectName,
-      pipe,
-      parametersString,
-      segmentId,
-      reformulatedQuestion,
-      toolNames,
-    });
+    return this.checkpoint(
+      await agent.execute({
+        abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
+        model: this.sonnetModel,
+        messages,
+        tools: followUpTools,
+        date,
+        projectName,
+        pipe,
+        parametersString,
+        segmentId,
+        reformulatedQuestion,
+        toolNames,
+      }),
+    );
   }
 
   /**
@@ -441,15 +495,19 @@ export class DataCopilot {
   }: Omit<AuditorAgentInput, 'model' | 'dataSummary'> & { data: any[] }) {
     const dataSummary = generateDataSummary(data);
     const agent = new AuditorAgent();
-    return agent.execute({
-      model: this.opusModel,
-      messages,
-      originalQuestion,
-      reformulatedQuestion,
-      dataSummary,
-      attemptNumber,
-      previousFeedback,
-    });
+    return this.checkpoint(
+      await agent.execute({
+        abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
+        model: this.opusModel,
+        messages,
+        originalQuestion,
+        reformulatedQuestion,
+        dataSummary,
+        attemptNumber,
+        previousFeedback,
+      }),
+    );
   }
 
   /**
@@ -499,6 +557,7 @@ export class DataCopilot {
     let explanation: string | undefined = undefined;
 
     while (attemptNumber <= this.MAX_AUDITOR_RETRIES) {
+      this.abortSignal.throwIfAborted();
       // Run router agent - only stream status on first attempt
       if (attemptNumber === 0) {
         writeStreamData(dataStream, {
@@ -1131,7 +1190,11 @@ export class DataCopilot {
           const sqlExecutionStart = Date.now();
           let queryData;
           try {
-            queryData = await executeTextToSqlInstructions(textToSqlOutput.instructions, segmentId);
+            queryData = await executeTextToSqlInstructions(
+              textToSqlOutput.instructions,
+              segmentId,
+              this.abortSignal,
+            );
             const sqlExecutionTime = (Date.now() - sqlExecutionStart) / 1000;
 
             // Track successful SQL execution step
@@ -1173,7 +1236,8 @@ export class DataCopilot {
             data: queryData,
           };
         } catch (executionError: any) {
-          // SQL execution failed
+          // Cancellation and spent budgets end the run instead of retrying.
+          this.abortSignal.throwIfAborted();
           console.error(`SQL execution error (attempt ${attemptNumber + 1}):`, executionError);
 
           // Extract error message from Tinybird response
@@ -1314,10 +1378,11 @@ export class DataCopilot {
     // Execute the pipes according to the instructions and combine results (don't stream data yet, auditor will do it)
     const pipeExecutionStart = Date.now();
     try {
-      const combinedData = await executePipeInstructions(pipeOutput.instructions, {
-        project: this.projectSlug,
-        bucketId: this.bucketId,
-      });
+      const combinedData = await executePipeInstructions(
+        pipeOutput.instructions,
+        { project: this.projectSlug, bucketId: this.bucketId },
+        this.abortSignal,
+      );
       const pipeExecutionTime = (Date.now() - pipeExecutionStart) / 1000;
 
       // Track successful pipe execution step

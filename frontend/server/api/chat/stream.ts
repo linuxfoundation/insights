@@ -6,8 +6,9 @@ import type { Pool } from 'pg';
 
 import { DataCopilot } from '~~/lib/chat/data-copilot';
 import { InsightsProjectsRepository } from '~~/server/repo/insightsProjects.repo';
+import { createChatAbortSignal } from '~~/server/utils/chat-abort';
 import { assertConversationOwner } from '~~/server/utils/chat-conversation';
-import { enforceChatQuota } from '~~/server/utils/chat-quota';
+import { enforceChatQuota, enforceChatTokenBudget } from '~~/server/utils/chat-quota';
 import {
   MAX_CHAT_QUESTION_LENGTH,
   MAX_STREAM_BODY_BYTES,
@@ -26,6 +27,8 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
   setHeader(event, 'Connection', 'close');
 
   const config = useRuntimeConfig();
+  // Started first so the deadline counts from request start; the body reader does not observe it.
+  const abortSignal = createChatAbortSignal(event);
 
   try {
     const { messages, projectName, pipe, parameters, conversationId, projectSlug } =
@@ -40,7 +43,8 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
       throw createError({ statusCode: 413, statusMessage: 'Question is too long' });
     }
 
-    await enforceChatQuota(event, 'stream');
+    await enforceChatQuota(event, 'stream', { failClosed: true });
+    const onUsage = await enforceChatTokenBudget(event);
 
     // Generate conversationId if not provided
     const finalConversationId = conversationId || crypto.randomUUID();
@@ -65,7 +69,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
       segmentId = config.dataCopilotDefaultSegmentId;
     }
 
-    const dataCopilot = new DataCopilot();
+    const dataCopilot = new DataCopilot({ abortSignal, onUsage });
     await dataCopilot.initialize();
 
     const stream = createUIMessageStream({
