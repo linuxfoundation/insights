@@ -134,6 +134,11 @@ export default defineEventHandler(async (event) => {
   const path = event.path;
   if (!path?.startsWith(OG_IMAGE_PREFIX)) return;
 
+  // 0. Images are cached and shared by URL, so every render runs as an anonymous visitor.
+  delete event.node.req.headers.cookie;
+  delete event.node.req.headers.authorization;
+  delete (event as { _headers?: unknown })._headers;
+
   // 1. Bot rate limiting — reject before doing any other work
   const userAgent = getHeader(event, 'user-agent') || '';
   const botId = getBotIdentifier(userAgent);
