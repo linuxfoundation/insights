@@ -158,17 +158,22 @@ export class EncryptionCodec implements PayloadCodec {
   }
 }
 
-async function createDataConverter(
+// Fails closed: workflow arguments can carry secrets, so they never go to Temporal unencrypted.
+export async function createDataConverter(
   keyId: string,
   encryptionKey: string,
   previousKeys: Record<string, string>,
-): Promise<DataConverter | undefined> {
-  if (!encryptionKey) {
-    return undefined;
+): Promise<DataConverter> {
+  if (!keyId || !encryptionKey) {
+    throw new Error('NUXT_TEMPORAL_ENCRYPTION_KEY_ID and NUXT_TEMPORAL_ENCRYPTION_KEY must be set');
   }
-  return {
-    payloadCodecs: [await EncryptionCodec.create(keyId, encryptionKey, previousKeys)],
-  };
+  let codec: EncryptionCodec;
+  try {
+    codec = await EncryptionCodec.create(keyId, encryptionKey, previousKeys);
+  } catch {
+    throw new Error('Temporal encryption keys must be valid AES-GCM keys');
+  }
+  return { payloadCodecs: [codec] };
 }
 
 let temporalClient: Client | null = null;
@@ -179,6 +184,15 @@ export async function getTemporalClient(): Promise<Client> {
   }
 
   const config = useRuntimeConfig();
+
+  const dataConverter =
+    isLocal && !config.temporalEncryptionKey
+      ? undefined
+      : await createDataConverter(
+          config.temporalEncryptionKeyId,
+          config.temporalEncryptionKey,
+          parsePreviousEncryptionKeys(config.temporalEncryptionKeysPrevious),
+        );
 
   const connection = await Connection.connect({
     address: config.temporalServerUrl,
@@ -192,14 +206,6 @@ export async function getTemporalClient(): Promise<Client> {
           }
         : undefined,
   });
-
-  const dataConverter = isLocal
-    ? undefined
-    : await createDataConverter(
-        config.temporalEncryptionKeyId,
-        config.temporalEncryptionKey,
-        parsePreviousEncryptionKeys(config.temporalEncryptionKeysPrevious),
-      );
 
   temporalClient = new Client({
     connection,
