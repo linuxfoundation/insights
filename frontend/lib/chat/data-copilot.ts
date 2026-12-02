@@ -153,7 +153,7 @@ export class DataCopilot {
       | undefined;
     const callEndpointExecute = callEndpoint?.execute;
     if (callEndpointExecute) {
-      // Same allow-list and declared parameters as executed pipe plans.
+      // Same pipe allow-list, filters and server scope as executed pipe plans.
       this.tbTools['call_endpoint'] = {
         ...callEndpoint,
         execute: async (
@@ -171,6 +171,8 @@ export class DataCopilot {
           );
         },
       };
+    } else {
+      delete this.tbTools['call_endpoint'];
     }
     const executeQuery = this.tbTools['execute_query'];
     if (executeQuery) {

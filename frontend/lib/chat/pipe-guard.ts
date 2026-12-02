@@ -122,9 +122,8 @@ export async function fetchCopilotPipe(
   scope: CopilotPipeScope,
 ): Promise<Record<string, unknown>[]> {
   const params = buildCopilotPipeParams(name, inputs, scope);
-  const token =
-    process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN ||
-    reject('Tinybird token is not defined');
+  const token = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
+  if (!token) throw new Error('Tinybird token is not defined');
   const baseUrl = process.env.NUXT_TINYBIRD_BASE_URL || 'https://api.us-west-2.aws.tinybird.co';
   const response = await ofetch<{ data?: Record<string, unknown>[] }>(
     `${baseUrl}/v0/pipes/${encodeURIComponent(name)}.json`,
