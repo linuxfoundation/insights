@@ -69,7 +69,8 @@ export default {
     '/api/**': {
       prerender: false,
       ...(process.env.NUXT_APP_ENV === 'production'
-        ? { cache: { maxAge: shortCache, base: 'redis' } }
+        ? // swr is explicit so the `**` page rule's swr: false does not merge into API routes.
+          { cache: { maxAge: shortCache, base: 'redis', swr: true } }
         : {}),
     },
     '/api/security/**': { cache: false, headers: noCacheHeaders, prerender: false },
@@ -140,7 +141,8 @@ export default {
           // Stale-while-revalidate is off so a stale cached 200 cannot mask a blocked org's 404.
           '/api/organization-page/**': { cache: { maxAge: shortCache, base: 'redis', swr: false } },
           '/company/**': { cache: { maxAge: longCache, base: 'redis', swr: false } },
-          '**': { cache: { maxAge: longCache, base: 'redis' } },
+          // No stale-while-revalidate: a failed re-render must not leave a withdrawn page's old 200 served.
+          '**': { cache: { maxAge: longCache, base: 'redis', swr: false } },
         }
       : {}),
   },
