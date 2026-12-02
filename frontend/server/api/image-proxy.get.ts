@@ -9,7 +9,7 @@ import { isIP } from 'node:net';
 import type { H3Event } from 'h3';
 
 import { isAllowedImageUrl } from '../utils/image-proxy-hosts';
-import { BlockedAddressError, publicOnlyLookup } from '../utils/public-address';
+import { publicOnlyLookup } from '../utils/public-address';
 import { getClientIp } from '../utils/rate-limiter';
 
 const MAX_REDIRECTS = 3;
@@ -185,7 +185,8 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Content-Security-Policy', "default-src 'none'; sandbox");
     return buffer;
   } catch (err: unknown) {
-    if (err instanceof BlockedAddressError) console.warn(`image-proxy: ${err.message}`);
+    // Callers see one answer; the real cause stays in the server log.
+    console.warn(`image-proxy: ${err instanceof Error ? err.message : String(err)}`);
     throw upstreamFailed();
   } finally {
     clearTimeout(timeout);
