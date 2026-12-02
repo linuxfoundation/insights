@@ -86,9 +86,15 @@ watch(
     if (stopped || route.params.orgSlug !== orgSlug || target?.canonicalSlug !== canonicalSlug) {
       return;
     }
-    await navigateTo(route.fullPath.replace(`/company/${orgSlug}`, `/company/${canonicalSlug}`), {
-      replace: true,
-    });
+    await navigateTo(
+      {
+        name: route.name,
+        params: { ...route.params, orgSlug: canonicalSlug },
+        query: route.query,
+        hash: route.hash,
+      },
+      { replace: true },
+    );
   },
   { immediate: true },
 );
