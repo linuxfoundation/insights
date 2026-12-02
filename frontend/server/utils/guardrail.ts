@@ -1,8 +1,14 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { BedrockRuntimeClient, ApplyGuardrailCommand } from '@aws-sdk/client-bedrock-runtime';
+import type { H3Event } from 'h3';
 
+import { enforceChatQuota } from './chat-quota';
 import { isLocal } from './common';
+
+// Per-pod cap on in-flight moderation checks, so slow Bedrock calls can't pile up requests.
+export const MAX_CONCURRENT_MODERATIONS = 8;
+let inFlight = 0;
 
 interface GuardrailResult {
   blocked: boolean;
@@ -27,7 +33,7 @@ function getClient(
   return new BedrockRuntimeClient({
     region,
     ...(credentials && { credentials }),
-    // Moderation runs while the collection row is locked, so a hung call must not hold it.
+    // A hung call must not hold the request open.
     requestHandler: {
       requestTimeout: 5_000,
       connectionTimeout: 5_000,
@@ -61,7 +67,10 @@ async function applyGuardrail(
  *
  * Reads guardrail configuration from runtime config automatically.
  */
-export async function checkGuardrails(fields: FieldInput[]): Promise<GuardrailResult> {
+export async function checkGuardrails(
+  event: H3Event,
+  fields: FieldInput[],
+): Promise<GuardrailResult> {
   const runtimeConfig = useRuntimeConfig();
   const accessKeyId = runtimeConfig.awsBedrockAccessKeyId;
   const secretAccessKey = runtimeConfig.awsBedrockSecretAccessKey;
@@ -80,8 +89,39 @@ export async function checkGuardrails(fields: FieldInput[]): Promise<GuardrailRe
     return { blocked: false };
   }
 
-  const client = getClient(region, accessKeyId, secretAccessKey);
+  if (inFlight >= MAX_CONCURRENT_MODERATIONS) {
+    throw createError({
+      statusCode: 503,
+      statusMessage: 'Content moderation is busy, please retry',
+    });
+  }
 
+  inFlight++;
+  try {
+    // Paid calls stay bounded per user even while Redis is down.
+    await enforceChatQuota(event, 'moderation', {
+      limitMessage: 'Too many collection updates.',
+      failClosed: true,
+    });
+    return await moderate(
+      getClient(region, accessKeyId, secretAccessKey),
+      wordFilterGuardrailId,
+      contentFilterGuardrailId,
+      guardrailVersion,
+      fields,
+    );
+  } finally {
+    inFlight--;
+  }
+}
+
+async function moderate(
+  client: BedrockRuntimeClient,
+  wordFilterGuardrailId: string,
+  contentFilterGuardrailId: string,
+  guardrailVersion: string,
+  fields: FieldInput[],
+): Promise<GuardrailResult> {
   // Phase 1: Word filter (free) - check all fields
   for (const { field, value } of fields) {
     if (!value) continue;

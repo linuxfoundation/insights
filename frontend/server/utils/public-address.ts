@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import { lookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import type { LookupAddress, LookupOptions } from 'node:dns';
+import { Resolver } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 
 const blockedV4 = new BlockList();
@@ -54,18 +55,45 @@ type LookupCallback = (
   family?: number,
 ) => void;
 
+// c-ares answers off the libuv thread pool; the overall cap bounds name servers that never reply.
+const RESOLVER_OPTIONS = { timeout: 1000, tries: 2 };
+const LOOKUP_TIMEOUT_MS = 3000;
+
+async function resolveAll(hostname: string, family: number | undefined): Promise<LookupAddress[]> {
+  if (isIP(hostname)) return [{ address: hostname, family: isIP(hostname) }];
+  const resolver = new Resolver(RESOLVER_OPTIONS);
+  const timer = setTimeout(() => resolver.cancel(), LOOKUP_TIMEOUT_MS);
+  try {
+    const [v4, v6] = await Promise.allSettled([
+      family === 6 ? Promise.resolve([]) : resolver.resolve4(hostname),
+      family === 4 ? Promise.resolve([]) : resolver.resolve6(hostname),
+    ]);
+    const addresses = [
+      ...(v4.status === 'fulfilled' ? v4.value.map((address) => ({ address, family: 4 })) : []),
+      ...(v6.status === 'fulfilled' ? v6.value.map((address) => ({ address, family: 6 })) : []),
+    ];
+    if (!addresses.length && v4.status === 'rejected') throw v4.reason;
+    if (!addresses.length && v6.status === 'rejected') throw v6.reason;
+    return addresses;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Drop-in `lookup` for net/http: the socket connects only to addresses that passed the check.
 export function publicOnlyLookup(
   hostname: string,
   options: LookupOptions,
   callback: LookupCallback,
 ): void {
-  lookup(hostname, { ...options, all: true }, (err, addresses) => {
-    if (err) return callback(err, '');
-    if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) {
-      return callback(new BlockedAddressError(hostname), '');
-    }
-    if (options.all) return callback(null, addresses);
-    return callback(null, addresses[0]!.address, addresses[0]!.family);
-  });
+  resolveAll(hostname, typeof options.family === 'number' ? options.family : undefined).then(
+    (addresses) => {
+      if (!addresses.length || !addresses.every((a) => isPublicAddress(a.address))) {
+        return callback(new BlockedAddressError(hostname), '');
+      }
+      if (options.all) return callback(null, addresses);
+      return callback(null, addresses[0]!.address, addresses[0]!.family);
+    },
+    (err: NodeJS.ErrnoException) => callback(err, ''),
+  );
 }

@@ -297,7 +297,11 @@ const updateCollection = async () => {
     emit('updated', updated);
     isModalOpen.value = false;
   } catch (error: unknown) {
-    const fetchError = error as { statusCode?: number; statusMessage?: string };
+    const fetchError = error as {
+      statusCode?: number;
+      statusMessage?: string;
+      data?: { message?: string };
+    };
 
     if (fetchError.statusCode === 422) {
       activeTab.value = 'settings';
@@ -305,6 +309,8 @@ const updateCollection = async () => {
         fetchError.statusMessage || 'Content violates our guidelines. Please revise and try again.',
         ToastTypesEnum.negative,
       );
+    } else if ([409, 429, 503].includes(fetchError.statusCode ?? 0)) {
+      showToast(fetchError.data?.message || fetchError.statusMessage || 'Please try again.', ToastTypesEnum.negative);
     } else {
       const message = error instanceof Error ? error.message : 'Failed to update collection';
       showToast(message, ToastTypesEnum.negative);
