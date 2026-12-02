@@ -73,9 +73,35 @@ function createEvent(path: string) {
       return statusCode;
     },
   };
-  const event = { path, node: { req: {}, res } } as unknown as H3Event;
+  const event = { path, node: { req: { headers: {} }, res } } as unknown as H3Event;
   return { event, res, headers };
 }
+
+describe('og-image credentials', () => {
+  it('renders every OG image as an anonymous visitor', async () => {
+    const { event } = createEvent(ogPath('/collection/details/my-list'));
+    const headers: Record<string, string> = {
+      cookie: 'insights_oidc_token=secret',
+      authorization: 'Bearer secret',
+      'user-agent': 'Mozilla/5.0',
+    };
+    (event.node.req as { headers: Record<string, string> }).headers = headers;
+
+    await handler(event);
+
+    expect(headers).toEqual({ 'user-agent': 'Mozilla/5.0' });
+  });
+
+  it('leaves credentials alone outside OG image paths', async () => {
+    const { event } = createEvent('/collection/details/my-list');
+    const headers = { cookie: 'insights_oidc_token=secret' };
+    (event.node.req as { headers: Record<string, string> }).headers = headers;
+
+    await handler(event);
+
+    expect(headers.cookie).toBe('insights_oidc_token=secret');
+  });
+});
 
 describe('og-image bot rate limiting', () => {
   it('should skip non-OG-image paths', async () => {
