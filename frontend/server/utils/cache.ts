@@ -21,7 +21,11 @@ export async function invalidateRouteCache(keyPrefixes: string[]) {
   try {
     // Without a Redis mount (local dev) there is no shared route cache to clear.
     const redis = useStorage().getMount('redis').driver.getInstance?.() as RedisScan | undefined;
-    if (!redis?.scan) return;
+    if (!redis?.scan) {
+      if (useRuntimeConfig().redisUrl)
+        console.warn('Route cache invalidation skipped: no Redis client');
+      return;
+    }
 
     for (const keyPrefix of keyPrefixes) {
       let cursor = '0';
