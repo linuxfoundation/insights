@@ -60,15 +60,15 @@ export function getSubnet(ip: string): string | null {
  * @param secret - Secret to salt the hash
  * @returns The hashed client IP address
  */
-// Null when the request carries no client address (an in-process SSR fetch without forwarded headers).
-export function getClientKey(event: H3Event, secret: string): string | null {
-  return getClientIp(event) === 'unknown' ? null : getHashedClientIp(event, secret);
-}
-
 function getHashedClientIp(event: H3Event, secret: string): string {
   const ip = getClientIp(event);
   const input = `${ip}:${secret}`;
   return createHash('sha256').update(input).digest('hex');
+}
+
+// Null when the request carries no client address (an in-process SSR fetch without forwarded headers).
+export function getClientKey(event: H3Event, secret: string): string | null {
+  return getClientIp(event) === 'unknown' ? null : getHashedClientIp(event, secret);
 }
 
 /**

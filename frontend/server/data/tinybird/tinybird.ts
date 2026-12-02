@@ -64,23 +64,30 @@ const callerSlots = createCallerSlots({
   waitMs: parseInt(process.env.NUXT_TINYBIRD_CALLER_WAIT_MS ?? '15000', 10),
 });
 
-function currentCaller(): { key: string | null; abandoned: () => boolean } {
-  let event: H3Event;
+// Requests with a failed query, whose remaining queries would only feed an answer nobody gets.
+const failedRequests = new WeakSet<H3Event>();
+
+function currentEvent(): H3Event | null {
   try {
-    event = useEvent();
+    return useEvent();
   } catch {
-    return { key: null, abandoned: () => false };
+    return null;
   }
-  const { secret } = useRuntimeConfig().rateLimiter as RateLimiterConfig;
-  return {
-    key: getClientKey(event, secret),
-    abandoned: () => event.node.req.socket?.destroyed === true,
-  };
 }
 
-function inCallerSlot<T>(run: () => Promise<T>): Promise<T> {
-  const { key, abandoned } = currentCaller();
-  return callerSlots.run(key, abandoned, run);
+async function inCallerSlot<T>(run: () => Promise<T>): Promise<T> {
+  const event = currentEvent();
+  if (!event) {
+    return run();
+  }
+  const { secret } = useRuntimeConfig().rateLimiter as RateLimiterConfig;
+  const abandoned = () => failedRequests.has(event) || event.node.req.socket?.destroyed === true;
+  try {
+    return await callerSlots.run(getClientKey(event, secret), abandoned, run);
+  } catch (error) {
+    failedRequests.add(event);
+    throw error;
+  }
 }
 
 type DateTimeOrPrimitive =
@@ -149,6 +156,9 @@ export async function fetchFromTinybird<T>(
   path: string,
   query: Record<string, DateTimeOrPrimitive>,
 ): Promise<TinybirdResponse<T>> {
+  // Validates dates before the bucket lookup or a caller slot is spent on a bad request.
+  const params = serializeQuery(query);
+
   // Fetch and add bucketId if query contains a project parameter
   // Tinybird will route the request to the correct bucket that contains the data for that project
   if (
@@ -161,6 +171,7 @@ export async function fetchFromTinybird<T>(
       const bucketId = await getBucketIdForProject(query.project, fetchFromTinybird);
       if (bucketId !== null) {
         query.bucketId = bucketId;
+        params.bucketId = bucketId;
       } else {
         throw createError({
           statusCode: 404,
@@ -183,7 +194,7 @@ export async function fetchFromTinybird<T>(
   // needed here, unlike the project case above which chart.ts also depends on directly.
 
   try {
-    return await inCallerSlot(() => client.fetch<T>(path, serializeQuery(query)));
+    return await inCallerSlot(() => client.fetch<T>(path, params));
   } catch (e) {
     toH3Error(e, path);
   }
@@ -194,7 +205,8 @@ export async function postToTinybird<T>(
   params: Record<string, DateTimeOrPrimitive>,
 ): Promise<TinybirdResponse<T>> {
   try {
-    return await inCallerSlot(() => client.post<T>(path, serializeQuery(params)));
+    const body = serializeQuery(params);
+    return await inCallerSlot(() => client.post<T>(path, body));
   } catch (e) {
     toH3Error(e, path);
   }
