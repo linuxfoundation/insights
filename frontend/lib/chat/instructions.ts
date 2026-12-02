@@ -28,6 +28,35 @@ function computeFormulaColumn(
   return value;
 }
 
+// Bounds on a model-written plan, so combining results stays linear in capped rows.
+export const MAX_PLAN_PIPES = 5;
+export const MAX_PLAN_OUTPUT_COLUMNS = 50;
+export const MAX_FORMULA_DEPENDENCIES = 10;
+
+const assertPlanSize = (instructions: PipeInstructions) => {
+  const tooLarge =
+    instructions.pipes.length > MAX_PLAN_PIPES ||
+    instructions.output.length > MAX_PLAN_OUTPUT_COLUMNS ||
+    instructions.output.some(
+      (col) => col.type === 'formula' && col.dependencies.length > MAX_FORMULA_DEPENDENCIES,
+    );
+  if (tooLarge) {
+    throw new CopilotPipeRejectedError(
+      `Pipe rejected: plans may use at most ${MAX_PLAN_PIPES} pipes, ${MAX_PLAN_OUTPUT_COLUMNS} output columns and ${MAX_FORMULA_DEPENDENCIES} dependencies per formula`,
+    );
+  }
+};
+
+// First row per weekday, so date alignment is one map lookup instead of a scan per row.
+const rowsByWeekday = (rows: any[], dateOf: (row: any) => unknown): Map<number, any> => {
+  const byDay = new Map<number, any>();
+  for (const row of rows) {
+    const day = new Date(dateOf(row) as any).getDay();
+    if (!Number.isNaN(day) && !byDay.has(day)) byDay.set(day, row);
+  }
+  return byDay;
+};
+
 // Function to execute pipe instructions and combine results
 export async function executePipeInstructions(
   instructions: PipeInstructions,
@@ -35,6 +64,7 @@ export async function executePipeInstructions(
 ): Promise<any[]> {
   // Reject the whole plan before any request if it names a pipe outside the allow-list.
   for (const pipeInstruction of instructions.pipes) assertCopilotPipe(pipeInstruction.name);
+  assertPlanSize(instructions);
 
   const pipeResults: Record<string, any[]> = {};
 
@@ -78,17 +108,27 @@ export async function executePipeInstructions(
     const primaryPipeId = instructions.output.find((col) => col.type === 'direct')?.pipeId;
     if (primaryPipeId) {
       const primaryData = pipeResults[primaryPipeId] || [];
+      const dateColumn = instructions.output.find(
+        (col) => col.type === 'direct' && col.sourceColumn.toLowerCase().includes('date'),
+      ) as { type: 'direct'; sourceColumn: string } | undefined;
+      const indexes = new Map<string, Map<number, any>>();
+      const indexFor = (pipeId: string, key: string, dateOf: (row: any) => unknown) => {
+        const cacheKey = `${pipeId}\u0000${key}`;
+        let index = indexes.get(cacheKey);
+        if (!index) {
+          index = rowsByWeekday(pipeResults[pipeId] || [], dateOf);
+          indexes.set(cacheKey, index);
+        }
+        return index;
+      };
 
       for (let i = 0; i < primaryData.length; i++) {
         const row: Record<string, any> = {};
         const primaryRow = primaryData[i];
 
         // Get the date from primary row for alignment
-        const dateColumn = instructions.output.find(
-          (col) => col.type === 'direct' && col.sourceColumn.toLowerCase().includes('date'),
-        ) as { type: 'direct'; sourceColumn: string } | undefined;
         const primaryDate = primaryRow[dateColumn?.sourceColumn || 'startDate'];
-        const primaryDateObj = new Date(primaryDate);
+        const primaryDay = new Date(primaryDate).getDay();
 
         for (const outputColumn of instructions.output) {
           if (outputColumn.type === 'direct') {
@@ -96,18 +136,15 @@ export async function executePipeInstructions(
             if (outputColumn.pipeId === primaryPipeId) {
               row[outputColumn.name] = primaryRow[outputColumn.sourceColumn];
             } else {
-              // For other pipes, find matching date
-              const otherPipeData = pipeResults[outputColumn.pipeId] || [];
-              const matchingRow = otherPipeData.find((otherRow) => {
-                const otherDate =
-                  otherRow[
-                    outputColumn.sourceColumn.toLowerCase().includes('date')
-                      ? outputColumn.sourceColumn
-                      : 'startDate'
-                  ];
-                const otherDateObj = new Date(otherDate);
-                return otherDateObj.getDay() === primaryDateObj.getDay(); // Match by day of week
-              });
+              // For other pipes, find the first row on the same day of week
+              const dateKey = outputColumn.sourceColumn.toLowerCase().includes('date')
+                ? outputColumn.sourceColumn
+                : 'startDate';
+              const matchingRow = indexFor(
+                outputColumn.pipeId,
+                `col:${dateKey}`,
+                (r) => r[dateKey],
+              ).get(primaryDay);
               row[outputColumn.name] = matchingRow ? matchingRow[outputColumn.sourceColumn] : null;
             }
           } else if (outputColumn.type === 'formula') {
@@ -120,14 +157,12 @@ export async function executePipeInstructions(
                 // Use primary row data
                 variables[dep.variable] = primaryRow[dep.sourceColumn];
               } else {
-                // Find matching date in other pipe
-                const otherPipeData = pipeResults[dep.pipeId] || [];
-                const matchingRow = otherPipeData.find((otherRow) => {
-                  const otherDate =
-                    otherRow['startDate'] || otherRow['date'] || Object.values(otherRow)[0];
-                  const otherDateObj = new Date(otherDate);
-                  return otherDateObj.getDay() === primaryDateObj.getDay(); // Match by day of week
-                });
+                // Find the first row on the same day of week in the other pipe
+                const matchingRow = indexFor(
+                  dep.pipeId,
+                  'dep',
+                  (r) => r['startDate'] || r['date'] || Object.values(r)[0],
+                ).get(primaryDay);
                 variables[dep.variable] = matchingRow ? matchingRow[dep.sourceColumn] : null;
               }
             }
