@@ -64,14 +64,8 @@ describe('listCollections', () => {
 
   it.each([
     [{ field: 'createdAt', direction: 'desc' }, 'c."createdAt" DESC, c.id ASC'],
-    [
-      { field: 'likeCount', direction: 'desc' },
-      '(SELECT COUNT(*)::int FROM "collectionLikes" cl WHERE cl."collectionId" = c.id AND cl."deletedAt" IS NULL) DESC, c.id ASC',
-    ],
-    [
-      { field: 'projectCount', direction: 'asc' },
-      '(SELECT COUNT(*)::int FROM "collectionsInsightsProjects" cip JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" AND ip.enabled = true WHERE cip."collectionId" = c.id AND cip."deletedAt" IS NULL) ASC, c.id ASC',
-    ],
+    [{ field: 'likeCount', direction: 'desc' }, '"likeCount" DESC, c.id ASC'],
+    [{ field: 'projectCount', direction: 'asc' }, '"projectCount" ASC, c.id ASC'],
     [{ field: 'starred', direction: 'asc' }, 'c.starred DESC, c.name ASC, c.id ASC'],
     [{ field: 'starred', direction: 'desc' }, 'c.starred DESC, c.name ASC, c.id ASC'],
   ] as const)('orders by %j', async (sort, order) => {
@@ -84,6 +78,19 @@ describe('listCollections', () => {
     queryCm.mockResolvedValue([{ id: 'a' }]);
 
     await expect(listCollections(log, baseQuery)).resolves.toEqual([{ id: 'a' }]);
+  });
+
+  it.each([
+    ['projectCount', '"collectionsInsightsProjects"'],
+    ['likeCount', '"collectionLikes"'],
+  ] as const)('sorts the page by %s from one grouped pass', async (field, table) => {
+    await listCollections(log, { ...baseQuery, sort: { field, direction: 'desc' } });
+
+    const paging = normalized().match(/FROM \( (SELECT c\.id FROM collections c .*?) \) page/)?.[1];
+    expect(paging).toContain(`FROM ${table}`);
+    expect(paging).toContain('GROUP BY');
+    expect(paging).toContain('ORDER BY COALESCE(counts.n, 0) DESC, c.id ASC LIMIT $1 OFFSET $2');
+    expect(paging).not.toContain('= c.id AND');
   });
 
   it('pages ids first, so skipped rows never run the per-row aggregates', async () => {

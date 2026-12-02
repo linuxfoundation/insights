@@ -5,7 +5,12 @@ import { createPostgresPool, type Pool } from '@lfx-insights/postgres-client';
 import { requiredEnv } from '../env.js';
 import { UpstreamUnavailableError } from '../lib/errors.js';
 import { timing } from '../metrics.js';
-import { createCallerSlots } from './caller-slots.js';
+import {
+  AbandonedQueryError,
+  CallerQueueFullError,
+  CallerQueueTimeoutError,
+  createCallerSlots,
+} from './caller-slots.js';
 import type { RequestLog } from './tinybird.js';
 
 let pool: Pool | undefined;
@@ -76,11 +81,19 @@ export async function queryCm<T>(
     timing('postgres.duration', performance.now() - started, { query_name: name, outcome: 'ok' });
     return result.rows as T[];
   } catch (err: unknown) {
+    const local =
+      err instanceof CallerQueueFullError ||
+      err instanceof CallerQueueTimeoutError ||
+      err instanceof AbandonedQueryError;
     timing('postgres.duration', performance.now() - started, {
       query_name: name,
-      outcome: 'error',
+      outcome: local ? 'rejected' : 'error',
     });
-    request.log.error({ err }, 'CM database query failed');
+    if (local) {
+      request.log.warn({ err }, 'CM database query rejected by the caller queue');
+    } else {
+      request.log.error({ err }, 'CM database query failed');
+    }
     throw new UpstreamUnavailableError();
   }
 }
