@@ -8,6 +8,7 @@ import {
   type CreateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { COLLECTION_WRITE_LIMIT, enforceChatQuota } from '~~/server/utils/chat-quota';
 import {
   assertCollectionFieldTypes,
   assertCollectionTextLengths,
@@ -31,6 +32,7 @@ import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
  * - 201: Created collection
  * - 400: Validation error
  * - 401: Unauthorized
+ * - 429: Too many collection changes
  * - 500: Internal Server Error
  */
 export default defineEventHandler(async (event): Promise<CommunityCollection | Error> => {
@@ -97,6 +99,8 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   if (!cmDbPool) {
     throw createError({ statusCode: 503, statusMessage: 'Database not available' });
   }
+
+  await enforceChatQuota(event, 'collectionWrite', { limitMessage: COLLECTION_WRITE_LIMIT });
 
   try {
     // Run guardrail checks on name and description if collection is public

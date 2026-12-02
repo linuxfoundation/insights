@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 
 import { CommunityCollectionRepository } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { COLLECTION_WRITE_LIMIT, enforceChatQuota } from '~~/server/utils/chat-quota';
 import { invalidateCollectionFilteredCaches } from '~~/server/utils/collection-visibility';
 import { getAuthUsername } from '~~/server/utils/common';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
@@ -20,6 +21,7 @@ import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
  * - 401: Unauthorized
  * - 403: Forbidden (not the owner)
  * - 404: Collection not found
+ * - 429: Too many collection changes
  * - 500: Internal Server Error
  */
 export default defineEventHandler(async (event): Promise<{ success: boolean } | Error> => {
@@ -41,6 +43,8 @@ export default defineEventHandler(async (event): Promise<{ success: boolean } | 
     throw createError({ statusCode: 503, statusMessage: 'Database not available' });
   }
 
+  await enforceChatQuota(event, 'collectionWrite', { limitMessage: COLLECTION_WRITE_LIMIT });
+
   try {
     const username = getAuthUsername(user.sub);
 
@@ -54,8 +58,11 @@ export default defineEventHandler(async (event): Promise<{ success: boolean } | 
     });
 
     const repo = new CommunityCollectionRepository(cmDbPool);
-    await repo.destroy(id, ssoUser.id);
-    await invalidateCollectionFilteredCaches();
+    const { wasPublic } = await repo.destroy(id, ssoUser.id);
+    // Only a public collection can be in the shared caches.
+    if (wasPublic) {
+      await invalidateCollectionFilteredCaches();
+    }
 
     return { success: true };
   } catch (error: unknown) {

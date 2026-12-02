@@ -184,13 +184,14 @@ export class CommunityCollectionRepository {
     return this.findById(id);
   }
 
-  async destroy(id: string, ssoUserId: string): Promise<void> {
+  // Returns whether the collection was public before the delete.
+  async destroy(id: string, ssoUserId: string): Promise<{ wasPublic: boolean }> {
     const client = await this.pool.connect();
 
     try {
       await client.query('BEGIN');
 
-      await this.validateOwnership(client, id, ssoUserId);
+      const current = await this.validateOwnership(client, id, ssoUserId);
 
       await this.disconnectProjects(client, id);
       await this.disconnectRepositories(client, id);
@@ -201,6 +202,7 @@ export class CommunityCollectionRepository {
       );
 
       await client.query('COMMIT');
+      return { wasPublic: !current.isPrivate };
     } catch (error) {
       await client.query('ROLLBACK');
       throw error;

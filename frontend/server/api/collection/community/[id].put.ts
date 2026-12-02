@@ -9,6 +9,7 @@ import {
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
+import { COLLECTION_WRITE_LIMIT, enforceChatQuota } from '~~/server/utils/chat-quota';
 import {
   assertCollectionFieldTypes,
   assertCollectionTextLengths,
@@ -38,7 +39,7 @@ import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
  * - 403: Forbidden (not the owner)
  * - 404: Collection not found
  * - 409: Collection changed during moderation, retry
- * - 429: Too many moderated updates
+ * - 429: Too many collection changes or moderated updates
  * - 500: Internal Server Error
  */
 export default defineEventHandler(async (event): Promise<CommunityCollection | Error> => {
@@ -106,6 +107,8 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   if (!cmDbPool) {
     throw createError({ statusCode: 503, statusMessage: 'Database not available' });
   }
+
+  await enforceChatQuota(event, 'collectionWrite', { limitMessage: COLLECTION_WRITE_LIMIT });
 
   try {
     const repo = new CommunityCollectionRepository(cmDbPool);

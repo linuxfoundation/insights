@@ -65,3 +65,13 @@ describe('CommunityCollectionRepository.update', () => {
     expect(pool.connect).not.toHaveBeenCalled();
   });
 });
+
+describe('CommunityCollectionRepository.destroy', () => {
+  it('reports the visibility the locked row had before the delete', async () => {
+    const { repo, calls } = createRepo();
+
+    await expect(repo.destroy('c1', 'u')).resolves.toEqual({ wasPublic: false });
+    expect(calls[1]).toBe('SELECT "ssoUserId",');
+    expect(calls.at(-1)).toBe('COMMIT');
+  });
+});
