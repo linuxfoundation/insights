@@ -85,8 +85,11 @@ describe('create', () => {
     });
     takenSlugs = ['my-stack'];
 
-    await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
-    clientQuery.mockImplementation(original);
+    try {
+      await repo.create({ name: 'My Stack', ssoUserId: OWNER, isPrivate: true });
+    } finally {
+      clientQuery.mockImplementation(original);
+    }
 
     expect(clientQuery.mock.calls.filter(([sql]) => sql.includes('WHERE slug = $1'))).toHaveLength(
       3,

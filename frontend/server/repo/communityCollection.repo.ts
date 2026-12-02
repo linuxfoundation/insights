@@ -600,8 +600,7 @@ export class CommunityCollectionRepository {
     }
   }
 
-  // Suffixes a taken slug instead of failing, so the response doesn't depend on hidden collections.
-  // Deleted rows count too: Tinybird keeps mapping a slug to its old members after it is freed.
+  // Suffixes taken slugs, deleted rows included, since Tinybird keeps mapping a freed slug.
   private async availableSlug(client: PoolClient, name: string): Promise<string> {
     const base = generateSlug(name);
     for (let slug = base; ; slug = `${base}-${randomBytes(3).toString('hex')}`) {
