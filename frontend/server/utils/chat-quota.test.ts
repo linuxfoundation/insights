@@ -104,8 +104,12 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
 
   it('rejects with 503 when Redis is down', async () => {
     mockGetRedisClient.mockRejectedValue(new Error('down'));
-    await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
-    await expect(enforceChatQuota(event, 'chart')).rejects.toMatchObject({ statusCode: 503 });
+    await expect(enforceChatQuota(event, 'stream', { failClosed: true })).rejects.toMatchObject({
+      statusCode: 503,
+    });
+    await expect(enforceChatQuota(event, 'chart', { failClosed: true })).rejects.toMatchObject({
+      statusCode: 503,
+    });
   });
 
   it('rejects with 503 when a counter write fails', async () => {
@@ -115,14 +119,18 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
         throw new Error('READONLY');
       },
     });
-    await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
+    await expect(enforceChatQuota(event, 'stream', { failClosed: true })).rejects.toMatchObject({
+      statusCode: 503,
+    });
   });
 
   it('rejects with 503 when Redis never becomes ready', async () => {
     vi.useFakeTimers();
     try {
       mockGetRedisClient.mockReturnValue(new Promise(() => {}));
-      const check = expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({
+      const check = expect(
+        enforceChatQuota(event, 'stream', { failClosed: true }),
+      ).rejects.toMatchObject({
         statusCode: 503,
       });
       await vi.advanceTimersByTimeAsync(3000);
@@ -134,18 +142,31 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
 
   it('rejects with 503 at once when the cached client is not ready', async () => {
     mockGetRedisClient.mockResolvedValue({ isReady: false });
-    await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
+    await expect(enforceChatQuota(event, 'stream', { failClosed: true })).rejects.toMatchObject({
+      statusCode: 503,
+    });
     expect(mockGetRedisClient).toHaveBeenLastCalledWith('redis://test', 0, false);
   });
 
   it('rejects with 503 outside dev when no Redis URL is configured', async () => {
     config.redisUrl = '';
     try {
-      await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
+      await expect(enforceChatQuota(event, 'stream', { failClosed: true })).rejects.toMatchObject({
+        statusCode: 503,
+      });
       expect(mockGetRedisClient).not.toHaveBeenCalledWith('', expect.anything(), true);
     } finally {
       config.redisUrl = 'redis://test';
     }
+  });
+});
+
+describe('enforceChatQuota without failClosed', () => {
+  const event = { context: { user: { sub: 'auth0|u' } } } as unknown as H3Event;
+
+  it('lets the request through when Redis is down', async () => {
+    mockGetRedisClient.mockRejectedValue(new Error('down'));
+    await expect(enforceChatQuota(event, 'collectionWrite')).resolves.toBeUndefined();
   });
 });
 

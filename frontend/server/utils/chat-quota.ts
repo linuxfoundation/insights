@@ -114,15 +114,18 @@ interface ChatQuotaStore {
   secret: string;
 }
 
-// Resolves the signed-in user and Redis; null only in local dev without Redis.
-async function openChatQuotaStore(event: H3Event): Promise<ChatQuotaStore | null> {
+// Resolves the signed-in user and Redis; null means skip the check (fail open, or local dev).
+async function openChatQuotaStore(
+  event: H3Event,
+  failClosed: boolean,
+): Promise<ChatQuotaStore | null> {
   const config = useRuntimeConfig();
   const user = event.context.user as { sub?: string; email?: string } | undefined;
   const userId = user?.sub || user?.email;
   if (!userId) {
     throw createError({ statusCode: 401, statusMessage: 'Unauthorized' });
   }
-  if (!config.redisUrl && import.meta.dev) return null;
+  if (!config.redisUrl && (import.meta.dev || !failClosed)) return null;
 
   const rateLimiterConfig = config.rateLimiter as RateLimiterConfig;
   try {
@@ -140,6 +143,7 @@ async function openChatQuotaStore(event: H3Event): Promise<ChatQuotaStore | null
     };
   } catch (error) {
     console.error('Chat quota error:', error);
+    if (!failClosed) return null;
     throw quotaUnavailable();
   }
 }
@@ -148,13 +152,13 @@ function quotaUnavailable() {
   return createError({ statusCode: 503, statusMessage: 'Request limit check is unavailable' });
 }
 
-// Rejects the request with 429 once the signed-in user is over the route's quota; 503 if unknown.
+// Rejects with 429 once the user is over the route's quota; with failClosed, 503 when Redis can't say.
 export async function enforceChatQuota(
   event: H3Event,
   route: keyof typeof CHAT_QUOTAS,
-  { limitMessage = 'Copilot request limit reached.' } = {},
+  { limitMessage = 'Copilot request limit reached.', failClosed = false } = {},
 ): Promise<void> {
-  const store = await openChatQuotaStore(event);
+  const store = await openChatQuotaStore(event, failClosed);
   if (!store) return;
 
   let retryAfter: number | null;
@@ -164,6 +168,7 @@ export async function enforceChatQuota(
     );
   } catch (error) {
     console.error('Chat quota error:', error);
+    if (!failClosed) return;
     throw quotaUnavailable();
   }
 
@@ -186,7 +191,7 @@ export class ChatTokenBudgetError extends Error {
 
 // Rejects with 429 when the user's daily token budget is spent; returns a recorder for model usage.
 export async function enforceChatTokenBudget(event: H3Event): Promise<ChatUsageRecorder> {
-  const store = await openChatQuotaStore(event);
+  const store = await openChatQuotaStore(event, true);
   if (!store) return async () => {};
 
   const budget = Number(useRuntimeConfig().chatDailyTokenBudget);

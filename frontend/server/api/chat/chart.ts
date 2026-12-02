@@ -57,7 +57,7 @@ export default defineEventHandler(async (event): Promise<ChartConfigResponse | E
     const { results, userQuery, currentConfig, instructions, conversationId } =
       await readChatRequest(event, chartRequestSchema, MAX_CHART_BODY_BYTES);
 
-    await enforceChatQuota(event, 'chart');
+    await enforceChatQuota(event, 'chart', { failClosed: true });
     const runOptions = { onUsage: await enforceChatTokenBudget(event), abortSignal };
 
     const insightsDbPool = event.context.insightsDbPool as Pool;

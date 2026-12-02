@@ -43,7 +43,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
       throw createError({ statusCode: 413, statusMessage: 'Question is too long' });
     }
 
-    await enforceChatQuota(event, 'stream');
+    await enforceChatQuota(event, 'stream', { failClosed: true });
     const onUsage = await enforceChatTokenBudget(event);
 
     // Generate conversationId if not provided

@@ -103,7 +103,7 @@ describe('POST /api/chat/chart', () => {
     mockEnforceChatQuota.mockRejectedValueOnce(createError({ statusCode: 429 }));
 
     await expect(handler(event)).rejects.toMatchObject({ statusCode: 429 });
-    expect(mockEnforceChatQuota).toHaveBeenCalledWith(event, 'chart');
+    expect(mockEnforceChatQuota).toHaveBeenCalledWith(event, 'chart', { failClosed: true });
     expect(mockGenerateChartConfig).not.toHaveBeenCalled();
   });
 
