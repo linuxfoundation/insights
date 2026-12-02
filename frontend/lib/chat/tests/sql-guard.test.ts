@@ -189,6 +189,23 @@ describe('buildScopedCopilotSql', () => {
     ['a bare INTERVAL in an IN list', 'SELECT count() FROM issues_analyzed WHERE id IN (interval)'],
     ['dictIsIn', "SELECT dictIsIn('hierarchy', 6, 3) FROM activityTypes"],
     [
+      'a comma join after a parenthesized USING list',
+      'SELECT m.* FROM activityTypes a JOIN activityTypes b USING (activityType), members_sorted m LIMIT 1',
+    ],
+    [
+      'NOT IN with a parenthesized table',
+      'SELECT count() FROM issues_analyzed WHERE id NOT IN (members_sorted)',
+    ],
+    [
+      'GLOBAL NOT IN with a parenthesized table',
+      'SELECT count() FROM issues_analyzed WHERE id GLOBAL NOT IN (issues_analyzed)',
+    ],
+    [
+      'IN with a unary plus table',
+      'SELECT tuple(*) IN +issues_analyzed FROM issues_analyzed LIMIT 1',
+    ],
+    ['IN with a unary plus outside table', 'SELECT 1 IN +members_sorted FROM activityTypes'],
+    [
       'a table as the set of the in() function form',
       'SELECT count() FROM issues_analyzed WHERE in(state, members_sorted)',
     ],

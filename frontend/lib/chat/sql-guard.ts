@@ -38,7 +38,7 @@ const JOIN_START =
   /^(JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|GLOBAL|ANY|ALL|SEMI|ANTI|ASOF|PASTE)\b/i;
 // Words after which in( is the function form in(value, set) rather than the IN operator.
 const IN_FUNCTION_CONTEXT =
-  /(^|[(,=<>+\-*/]|\b(SELECT|WHERE|PREWHERE|HAVING|AND|OR|NOT|ON|WHEN|THEN|ELSE|BY))$/i;
+  /(^|[(,=<>+\-*/]|\b(SELECT|WHERE|PREWHERE|HAVING|AND|OR|ON|WHEN|THEN|ELSE|BY))$/i;
 const SEGMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class CopilotSqlRejectedError extends Error {}
@@ -157,7 +157,7 @@ const hasCommaJoin = (sql: string, fromEnd: number): boolean => {
       if (ch === ',' && !inUsing) return true;
       if (atWord && FROM_CLAUSE_END.test(sql.slice(i))) return false;
       // An unparenthesized USING a, b column list runs until the next join.
-      if (atWord && /^USING\b/i.test(sql.slice(i))) inUsing = true;
+      if (atWord && /^USING\s*(?!\s|\()/i.test(sql.slice(i))) inUsing = true;
       else if (atWord && JOIN_START.test(sql.slice(i))) inUsing = false;
     }
   }
@@ -225,6 +225,9 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
   const isCteReference = (name: string, index: number) =>
     index > (cteDefinitionEnds.get(name) ?? Infinity);
 
+  if (/\bIN\s*(?=[^\s(A-Za-z_])/i.test(masked)) {
+    reject('IN must be followed by a list, a subquery or a CTE name');
+  }
   for (const m of masked.matchAll(/\bIN\s+([A-Za-z_][\w.]*)(?![\w.]|\s*\()/gi)) {
     if (!isCteReference(m[1]!, m.index!)) reject(`IN ${m[1]} is not allowed`);
   }
