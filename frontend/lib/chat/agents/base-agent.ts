@@ -7,7 +7,7 @@ import { generateText, isStepCount } from 'ai';
 import { extractJSON } from 'extract-first-json';
 import { z } from 'zod';
 
-import type { ChatMessage } from '../types';
+import type { ChatMessage, ChatUsageRecorder } from '../types';
 
 export abstract class BaseAgent<TInput, TOutput> {
   abstract readonly name: string;
@@ -92,7 +92,11 @@ export abstract class BaseAgent<TInput, TOutput> {
   }
 
   async execute(
-    input: TInput & { messages: ChatMessage[]; abortSignal?: AbortSignal },
+    input: TInput & {
+      messages: ChatMessage[];
+      abortSignal?: AbortSignal;
+      onUsage?: ChatUsageRecorder;
+    },
   ): Promise<TOutput & { usage?: any }> {
     try {
       const systemPrompt = await this.getSystemPrompt(input);
@@ -118,6 +122,8 @@ export abstract class BaseAgent<TInput, TOutput> {
         tools,
         stopWhen: isStepCount(this.maxSteps),
         abortSignal: input.abortSignal,
+        // Charge each step as it ends, before any parsing can fail.
+        onStepEnd: (step: any) => input.onUsage?.(step.usage),
         ...(this.temperature !== undefined && { temperature: this.temperature }),
       };
 

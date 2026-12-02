@@ -116,6 +116,20 @@ describe('enforceChatQuota when the quota cannot be checked', () => {
     await expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({ statusCode: 503 });
   });
 
+  it('rejects with 503 when Redis never becomes ready', async () => {
+    vi.useFakeTimers();
+    try {
+      mockGetRedisClient.mockReturnValue(new Promise(() => {}));
+      const check = expect(enforceChatQuota(event, 'stream')).rejects.toMatchObject({
+        statusCode: 503,
+      });
+      await vi.advanceTimersByTimeAsync(3000);
+      await check;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('rejects with 503 outside dev when no Redis URL is configured', async () => {
     config.redisUrl = '';
     try {

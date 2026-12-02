@@ -31,6 +31,20 @@ const WINDOWS = [
 ] as const;
 
 const DAY_SECONDS = 86400;
+const REDIS_WAIT_MS = 3000;
+
+// A Redis that never becomes ready must still end in a 503, not a hung request.
+async function withRedisDeadline<T>(promise: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Redis did not answer in time')), REDIS_WAIT_MS);
+  });
+  try {
+    return await Promise.race([promise, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export function hashChatUser(secret: string, userId: string): string {
   return createHash('sha256').update(`${secret}:${userId}`).digest('hex');
@@ -113,10 +127,8 @@ async function openChatQuotaStore(event: H3Event): Promise<ChatQuotaStore | null
   const rateLimiterConfig = config.rateLimiter as RateLimiterConfig;
   try {
     if (!config.redisUrl) throw new Error('redisUrl is not configured');
-    const redisClient = await getRedisClient(
-      config.redisUrl,
-      rateLimiterConfig.redisDatabase,
-      true,
+    const redisClient = await withRedisDeadline(
+      getRedisClient(config.redisUrl, rateLimiterConfig.redisDatabase, true),
     );
     return {
       redisClient,
@@ -145,7 +157,9 @@ export async function enforceChatQuota(
 
   let retryAfter: number | null;
   try {
-    retryAfter = await consumeChatQuota(store.redisClient, route, store.userId, store.secret);
+    retryAfter = await withRedisDeadline(
+      consumeChatQuota(store.redisClient, route, store.userId, store.secret),
+    );
   } catch (error) {
     console.error('Chat quota error:', error);
     throw quotaUnavailable();
@@ -176,7 +190,7 @@ export async function enforceChatTokenBudget(event: H3Event): Promise<ChatUsageR
   const budget = Number(useRuntimeConfig().chatDailyTokenBudget);
   let used: number;
   try {
-    used = await getChatTokensUsed(store.redisClient, store.hashedUser);
+    used = await withRedisDeadline(getChatTokensUsed(store.redisClient, store.hashedUser));
   } catch (error) {
     console.error('Chat token budget error:', error);
     throw quotaUnavailable();
@@ -194,7 +208,9 @@ export async function enforceChatTokenBudget(event: H3Event): Promise<ChatUsageR
   return async (usage) => {
     const tokens = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0);
     if (tokens <= 0) return;
-    const total = await addChatTokens(store.redisClient, store.hashedUser, tokens);
+    const total = await withRedisDeadline(
+      addChatTokens(store.redisClient, store.hashedUser, tokens),
+    );
     if (total >= budget) throw new ChatTokenBudgetError();
   };
 }

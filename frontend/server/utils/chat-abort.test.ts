@@ -26,6 +26,12 @@ describe('createChatAbortSignal', () => {
     expect(signal.aborted).toBe(true);
   });
 
+  it('aborts at once when the client already disconnected', () => {
+    const { res, event } = fakeEvent();
+    Object.assign(res, { destroyed: true });
+    expect(createChatAbortSignal(event).aborted).toBe(true);
+  });
+
   it('aborts at the deadline', async () => {
     const { event } = fakeEvent();
     const signal = createChatAbortSignal(event, 10);

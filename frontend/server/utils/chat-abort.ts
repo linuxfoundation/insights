@@ -10,6 +10,9 @@ export function createChatAbortSignal(
   deadlineMs = CHAT_REQUEST_DEADLINE_MS,
 ): AbortSignal {
   const controller = new AbortController();
-  event.node.res.once('close', () => controller.abort(new Error('Client disconnected')));
+  const res = event.node.res;
+  const disconnect = () => controller.abort(new Error('Client disconnected'));
+  if (res.destroyed || res.writableEnded) disconnect();
+  else res.once('close', disconnect);
   return AbortSignal.any([controller.signal, AbortSignal.timeout(deadlineMs)]);
 }

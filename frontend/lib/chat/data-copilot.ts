@@ -20,6 +20,7 @@ import type {
   AuditorAgentInput,
   ChatMessage,
   ChatRunOptions,
+  ChatUsageRecorder,
   DataCopilotQueryInput,
   PipeAgentInput,
   PipeAgentStreamInput,
@@ -113,9 +114,15 @@ export class DataCopilot {
       transport: new StreamableHTTPClientTransport(url, {
         sessionId: `session_${Date.now()}`,
       }),
+      initializationOptions: { signal: this.abortSignal },
+    });
+    // Closing the client rejects pending MCP requests, including tool discovery below.
+    this.abortSignal.addEventListener('abort', () => void this.mcpClient.close().catch(() => {}), {
+      once: true,
     });
 
     const allTools = await this.mcpClient.tools({});
+    this.abortSignal.throwIfAborted();
 
     // Filter out tools with empty descriptions — Bedrock rejects them with a validation error
     this.tbTools = Object.fromEntries(
@@ -266,15 +273,22 @@ export class DataCopilot {
   }
 
   /**
-   * Counts a model call against the user's token budget; stops the run when it is spent
+   * Counts a model step against the user's token budget; cancels the run when it is spent
    */
-  private async chargeUsage<T extends { usage?: any }>(output: T): Promise<T> {
+  private readonly recordUsage: ChatUsageRecorder = async (usage) => {
     try {
-      await this.onUsage?.(output.usage);
+      await this.onUsage?.(usage);
     } catch (error) {
       this.abortController.abort(error);
       throw error;
     }
+  };
+
+  /**
+   * Stops the run if the last model step was cancelled or spent the budget
+   */
+  private checkpoint<T>(output: T): T {
+    this.abortSignal.throwIfAborted();
     return output;
   }
 
@@ -337,9 +351,10 @@ export class DataCopilot {
     previousWasClarification,
   }: Omit<RouterAgentInput, 'toolsOverview' | 'model' | 'tools'>) {
     const agent = new RouterAgent();
-    return this.chargeUsage(
+    return this.checkpoint(
       await agent.execute({
         abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
         model: this.sonnetModel,
         messages,
         tools: this.tbTools,
@@ -381,9 +396,10 @@ export class DataCopilot {
     delete followUpTools['execute_query'];
 
     const agent = new TextToSqlAgent();
-    return this.chargeUsage(
+    return this.checkpoint(
       await agent.execute({
         abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
         model: this.opusModel,
         messages,
         tools: followUpTools,
@@ -438,9 +454,10 @@ export class DataCopilot {
       }
     }
     const agent = new PipeAgent();
-    return this.chargeUsage(
+    return this.checkpoint(
       await agent.execute({
         abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
         model: this.sonnetModel,
         messages,
         tools: followUpTools,
@@ -477,9 +494,10 @@ export class DataCopilot {
   }: Omit<AuditorAgentInput, 'model' | 'dataSummary'> & { data: any[] }) {
     const dataSummary = generateDataSummary(data);
     const agent = new AuditorAgent();
-    return this.chargeUsage(
+    return this.checkpoint(
       await agent.execute({
         abortSignal: this.abortSignal,
+        onUsage: this.recordUsage,
         model: this.opusModel,
         messages,
         originalQuestion,

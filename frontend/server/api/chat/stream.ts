@@ -27,6 +27,8 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
   setHeader(event, 'Connection', 'close');
 
   const config = useRuntimeConfig();
+  // Created first so the deadline also covers the body read and quota checks.
+  const abortSignal = createChatAbortSignal(event);
 
   try {
     const { messages, projectName, pipe, parameters, conversationId, projectSlug } =
@@ -43,7 +45,6 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
 
     await enforceChatQuota(event, 'stream');
     const onUsage = await enforceChatTokenBudget(event);
-    const abortSignal = createChatAbortSignal(event);
 
     // Generate conversationId if not provided
     const finalConversationId = conversationId || crypto.randomUUID();

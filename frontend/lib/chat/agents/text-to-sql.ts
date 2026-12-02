@@ -4,7 +4,11 @@
 import { z } from 'zod';
 
 import { textToSqlPrompt } from '../prompts/text-to-sql';
-import { textToSqlInstructionsSchema, type SqlErrorContext } from '../types';
+import {
+  textToSqlInstructionsSchema,
+  type ChatUsageRecorder,
+  type SqlErrorContext,
+} from '../types';
 import { BaseAgent } from './base-agent';
 
 // Output schema for SQL agent
@@ -35,7 +39,11 @@ export class TextToSqlAgent extends BaseAgent<TextToSqlAgentInput, SqlOutput> {
    * Generate SQL query using tools and text extraction
    */
   override async execute(
-    input: TextToSqlAgentInput & { messages: any[]; abortSignal?: AbortSignal },
+    input: TextToSqlAgentInput & {
+      messages: any[];
+      abortSignal?: AbortSignal;
+      onUsage?: ChatUsageRecorder;
+    },
   ): Promise<SqlOutput & { usage?: any }> {
     try {
       const { generateText, isStepCount } = await import('ai');
@@ -65,6 +73,7 @@ export class TextToSqlAgent extends BaseAgent<TextToSqlAgentInput, SqlOutput> {
         tools: workingTools,
         stopWhen: isStepCount(this.maxSteps),
         abortSignal: input.abortSignal,
+        onStepEnd: (step: any) => input.onUsage?.(step.usage),
         temperature: this.temperature,
       };
 

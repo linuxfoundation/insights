@@ -13,6 +13,7 @@ const mockAssertConversationOwner = vi.fn();
 const mockEnforceChatTokenBudget = vi.fn();
 const abortSignal = new AbortController().signal;
 const recordUsage = vi.fn();
+const { BudgetError } = vi.hoisted(() => ({ BudgetError: class extends Error {} }));
 
 vi.mock('../../../lib/chat/instructions', () => ({
   executePipeInstructions: (...args: unknown[]) => mockExecutePipeInstructions(...args),
@@ -33,6 +34,7 @@ vi.mock('../../utils/request-body', () => ({
 vi.mock('../../utils/chat-quota', () => ({
   enforceChatQuota: (...args: unknown[]) => mockEnforceChatQuota(...args),
   enforceChatTokenBudget: (...args: unknown[]) => mockEnforceChatTokenBudget(...args),
+  ChatTokenBudgetError: BudgetError,
 }));
 
 vi.mock('../../utils/chat-abort', () => ({ createChatAbortSignal: () => abortSignal }));
@@ -111,6 +113,13 @@ describe('POST /api/chat/chart', () => {
 
     await expect(handler(event)).rejects.toMatchObject({ statusCode: 429 });
     expect(mockGenerateChartConfig).not.toHaveBeenCalled();
+  });
+
+  it('returns 429 when generating the chart spends the rest of the budget', async () => {
+    mockReadBody.mockResolvedValue({ results: [{ Count: 3 }], userQuery: 'chart this' });
+    mockGenerateChartConfig.mockRejectedValueOnce(new BudgetError('budget reached'));
+
+    await expect(handler(event)).rejects.toMatchObject({ statusCode: 429 });
   });
 
   it('builds the chart from the results in the body', async () => {

@@ -4,7 +4,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { createAmazonBedrock } from '@ai-sdk/amazon-bedrock';
-import { generateObject } from 'ai';
+import { generateObject, type LanguageModelUsage } from 'ai';
 
 import { lfxColors } from '~/config/styles/colors';
 
@@ -66,8 +66,9 @@ export async function generateChartConfig(
     return { config: null, dataMapping: null, isMetric: true };
   }
 
+  let usage: LanguageModelUsage | undefined;
   try {
-    const { object, usage } = await generateObject({
+    const result = await generateObject({
       model,
       abortSignal,
       output: 'object' as const,
@@ -81,7 +82,8 @@ export async function generateChartConfig(
       temperature: 0.1,
       providerOptions,
     });
-    await onUsage?.(usage);
+    usage = result.usage;
+    const { object } = result;
 
     const { dataMapping } = object;
     const chartConfig = sanitizeChartStyle(object.chartConfig);
@@ -126,10 +128,14 @@ export async function generateChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    abortSignal?.throwIfAborted();
     console.error('Chart generation failed, using fallback', e);
     // Smart fallback
     const fallbackConfig = generateFallbackConfig(dataProfile);
     return { config: fallbackConfig, dataMapping: null };
+  } finally {
+    // Outside the catch so a spent budget or failed write reaches the route.
+    await onUsage?.(usage);
   }
 }
 
@@ -142,8 +148,9 @@ export async function modifyChartConfig(
   const normalizedData = normalizeDataForChart(currentData);
   const dataProfile = analyzeDataForChart(normalizedData, userRequest);
 
+  let usage: LanguageModelUsage | undefined;
   try {
-    const { object: newConfig, usage } = await generateObject({
+    const result = await generateObject({
       model,
       abortSignal,
       output: 'object' as const,
@@ -158,9 +165,9 @@ export async function modifyChartConfig(
       temperature: 0.1,
       providerOptions,
     });
-    await onUsage?.(usage);
+    usage = result.usage;
 
-    const { chartConfig, dataMapping } = newConfig;
+    const { chartConfig, dataMapping } = result.object;
     // Preserve colors if not updated
     if (!chartConfig.color) {
       chartConfig.color = currentConfig.color;
@@ -168,8 +175,11 @@ export async function modifyChartConfig(
 
     return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
+    abortSignal?.throwIfAborted();
     console.error('Failed to modify chart config', e);
     throw new Error('Failed to modify chart configuration');
+  } finally {
+    await onUsage?.(usage);
   }
 }
 
