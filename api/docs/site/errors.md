@@ -61,6 +61,7 @@ locale-formatted dates.
 
 | HTTP status | `code`                 | Meaning                                                                                        |
 | ----------- | ---------------------- | ---------------------------------------------------------------------------------------------- |
+| `308`       | `organization_moved`   | The organization's slug changed. Repeat the request at `Location`, or use `currentSlug`.       |
 | `400`       | `invalid_sort`         | The `sort` value is not on the endpoint's allow-list.                                          |
 | `400`       | `invalid_request`      | A required parameter is missing or malformed.                                                  |
 | `401`       | `unauthorized`         | The `Authorization` header is missing, malformed, or the token is invalid or expired.          |
@@ -88,9 +89,17 @@ section](/#watch-your-rate-limit) for more detail.
 | `X-RateLimit-Reset`     | Seconds until the window has room for another request.          |
 | `Retry-After`           | On `429` only: seconds to wait before sending the next request. |
 
+## Moved organizations
+
+An organization's slug can change, for example when it is renamed or merged into another
+organization. A request to an organization endpoint with an earlier slug answers `308 Permanent
+Redirect` with a `Location` header pointing at the same endpoint with the current slug, and the
+current slug in the body as `currentSlug`. The redirect carries `Cache-Control: private,
+max-age=86400`, since it can be taken back when a merge is undone.
+
 ## Caching headers on error responses
 
 Error responses from an endpoint carry the same `Cache-Control` header as successful
-ones. The gateway's `401` for a missing or invalid PAT and the `404` for a path that
+ones, except the `308` for a moved organization (see [Moved organizations](#moved-organizations)). The gateway's `401` for a missing or invalid PAT and the `404` for a path that
 matches no endpoint carry none. See the quickstart's
 [caching note](/#make-your-first-request) for the full caching contract.

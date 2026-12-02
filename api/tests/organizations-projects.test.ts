@@ -95,7 +95,7 @@ describe('GET /v1-alpha/organizations/{slug}/projects', () => {
     expect(calls[0]?.searchParams.get('orgSlug')).toBe('microsoft');
     expect(calls[0]?.searchParams.get('limit')).toBe('51');
     expect(calls[0]?.searchParams.get('offset')).toBe('0');
-    expect(callsTo(profilePath)).toHaveLength(0);
+    expect(callsTo(profilePath)).toHaveLength(1);
   });
 
   it.each([

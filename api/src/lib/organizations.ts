@@ -1,8 +1,9 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import { Type } from '@sinclair/typebox';
+import { type Static, Type } from '@sinclair/typebox';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 
-import { fetchPipe, type RequestLog } from '../clients/tinybird.js';
+import { fetchOptionalPipe, fetchPipe, type RequestLog } from '../clients/tinybird.js';
 import { NotFoundError } from './errors.js';
 import { isCalendarDay, toIsoUtc } from './period.js';
 import { isCount, isString } from './security.js';
@@ -56,7 +57,7 @@ export const OrganizationParams = Type.Object({
   slug: Type.String({
     minLength: 1,
     description:
-      "The organization's slug, as in its organization page URL `https://insights.linuxfoundation.org/company/{slug}` and in the `slug` the organization leaderboards return.",
+      "The organization's slug, as in its organization page URL `https://insights.linuxfoundation.org/company/{slug}` and in the `slug` the organization leaderboards return. An earlier slug of the organization, from before a rename or a merge, gets a `308` redirect to the same endpoint with the current slug.",
   }),
 });
 
@@ -71,6 +72,7 @@ export interface OrganizationProfileRow {
   website: string | null;
   domain: string | null;
   membership: string | null;
+  canonicalSlug?: string | null;
 }
 
 const isOptionalString = (value: unknown) => value === null || isString(value);
@@ -83,21 +85,94 @@ const isOrganizationProfileRow = (row: OrganizationProfileRow) =>
   isString(row.description) &&
   isOptionalString(row.website) &&
   isOptionalString(row.domain) &&
-  isOptionalString(row.membership);
+  isOptionalString(row.membership) &&
+  (row.canonicalSlug === undefined || isOptionalString(row.canonicalSlug));
 
 // The pipe has no row for an unknown slug or for an organization whose affiliation is blocked, so
 // null answers both and the organization routes return 404 for them.
-export async function findOrganizationProfile(
+// One lookup per request and slug: the redirect check and the routes ask for the same profile. A
+// failed lookup is forgotten, so the route's own lookup tries again.
+const profiles = new WeakMap<RequestLog, Map<string, Promise<OrganizationProfileRow | null>>>();
+
+function rememberProfile(
+  request: RequestLog,
+  slug: string,
+  fetch: typeof fetchOptionalPipe,
+): Promise<OrganizationProfileRow | null> {
+  let bySlug = profiles.get(request);
+  if (!bySlug) {
+    bySlug = new Map();
+    profiles.set(request, bySlug);
+  }
+  const known = bySlug.get(slug);
+  if (known) {
+    return known;
+  }
+  const lookups = bySlug;
+  const profile = fetch(request, profilePath, { orgSlug: slug }, isOrganizationProfileRow).then(
+    ([row]) => row ?? null,
+    (err: unknown) => {
+      lookups.delete(slug);
+      throw err;
+    },
+  );
+  lookups.set(slug, profile);
+  return profile;
+}
+
+export function findOrganizationProfile(
   request: RequestLog,
   slug: string,
 ): Promise<OrganizationProfileRow | null> {
-  const [row] = await fetchPipe<OrganizationProfileRow>(
-    request,
-    profilePath,
-    { orgSlug: slug },
-    isOrganizationProfileRow,
+  return rememberProfile(request, slug, fetchPipe);
+}
+
+export const OrganizationMoved = Type.Object(
+  {
+    statusCode: Type.Literal(308),
+    code: Type.Literal('organization_moved'),
+    error: Type.String({ description: 'The HTTP reason phrase, `Permanent Redirect`.' }),
+    message: Type.String({ description: 'Human-readable explanation.' }),
+    currentSlug: Type.String({
+      description:
+        "The organization's current slug. The `Location` header points at the same endpoint with it.",
+    }),
+  },
+  { title: 'OrganizationMoved' },
+);
+
+const SLUG = /^[a-z0-9-]+$/;
+// Browsers and clients re-check after a day: an unmerge can take the redirect away again.
+const MOVED_CACHE_CONTROL = 'private, max-age=86400';
+
+// Each organization route starts with this. It runs inside the response cache, so a cache hit costs
+// no lookup and a redirect is never cached (only 200s are); a slug that moves after its response was
+// cached can answer 200 until the entry expires.
+export async function movedOrganization(
+  request: FastifyRequest,
+  reply: FastifyReply,
+  slug: string,
+): Promise<Static<typeof OrganizationMoved> | undefined> {
+  // A failed lookup leaves the answer to the route, as before.
+  const currentSlug = await rememberProfile(request, slug, fetchOptionalPipe).then(
+    (profile) => profile?.canonicalSlug,
+    () => undefined,
   );
-  return row ?? null;
+  if (!currentSlug || currentSlug === slug || !SLUG.test(currentSlug)) {
+    return undefined;
+  }
+  const queryStart = request.url.indexOf('?');
+  const path = queryStart === -1 ? request.url : request.url.slice(0, queryStart);
+  const query = queryStart === -1 ? '' : request.url.slice(queryStart);
+  const location = path.replace(/\/organizations\/[^/]+/, `/organizations/${currentSlug}`) + query;
+  reply.code(308).header('location', location).header('cache-control', MOVED_CACHE_CONTROL);
+  return {
+    statusCode: 308,
+    code: 'organization_moved',
+    error: 'Permanent Redirect',
+    message: `This organization's slug is now ${currentSlug}`,
+    currentSlug,
+  };
 }
 
 export interface OrganizationYear {
