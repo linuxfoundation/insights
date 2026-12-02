@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { ImpactBreakdownResults } from '~~/types/overview/responses.types';
 
 export default defineEventHandler(async (event): Promise<ImpactBreakdownResults> => {
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event): Promise<ImpactBreakdownResults>
     }
     return res.data[0];
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching health score impact breakdown:', error);

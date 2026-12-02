@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { VulnerabilityByEcosystem } from '~~/types/security/vulnerabilities.types';
 
 export default defineEventHandler(async (event): Promise<VulnerabilityByEcosystem[] | Error> => {
@@ -20,7 +21,7 @@ export default defineEventHandler(async (event): Promise<VulnerabilityByEcosyste
     );
     return res.data;
   } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'statusCode' in err && err.statusCode === 404) throw err;
+    if (isClientError(err)) throw err;
     console.error('Error fetching vulnerabilities by ecosystem:', err);
     throw createError({ statusCode: 500, statusMessage: 'Internal server error' });
   }

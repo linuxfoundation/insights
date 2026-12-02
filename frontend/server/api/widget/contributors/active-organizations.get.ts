@@ -24,6 +24,7 @@ import { Granularity } from '@lfx-insights/types';
 import { createDataSource } from '~~/server/data/data-sources';
 import type { ActiveOrganizationsFilter } from '~~/server/data/types';
 import { getBooleanQueryParam, getWidgetScope } from '~~/server/utils/common';
+import { isClientError } from '~~/server/utils/common';
 
 /**
  * Query params:
@@ -67,7 +68,7 @@ export default defineEventHandler(async (event) => {
   try {
     return await dataSource.fetchActiveOrganizations(filter);
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching active organizations:', error);
