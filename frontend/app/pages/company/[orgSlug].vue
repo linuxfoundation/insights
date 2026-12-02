@@ -19,7 +19,7 @@ SPDX-License-Identifier: MIT
 
 <script setup lang="ts">
 import { useQuery } from '@tanstack/vue-query';
-import { createError, showError, useRoute } from 'nuxt/app';
+import { createError, navigateTo, showError, useRoute } from 'nuxt/app';
 import { storeToRefs } from 'pinia';
 import { computed, onServerPrefetch, watch } from 'vue';
 
@@ -63,6 +63,20 @@ watch(
     if (value) {
       organization.value = value;
     }
+  },
+  { immediate: true },
+);
+
+// In-app links skip the server-side redirect (server/middleware/slug-redirects.ts) for old slugs.
+watch(
+  () => data.value?.canonicalSlug,
+  async (canonicalSlug) => {
+    if (!import.meta.client || !canonicalSlug || canonicalSlug === orgSlug) return;
+    const target = await $fetch<OrganizationProfile>(`/api/organization-page/${canonicalSlug}`).catch(() => undefined);
+    if (target?.canonicalSlug !== canonicalSlug) return;
+    await navigateTo(route.fullPath.replace(`/company/${orgSlug}`, `/company/${canonicalSlug}`), {
+      replace: true,
+    });
   },
   { immediate: true },
 );

@@ -25,7 +25,10 @@ async function findCanonicalSlug(orgSlug: string): Promise<string | undefined> {
 // Named to run after rate-limiter. A text/html response would get no-cache from html-cache-control,
 // which runs earlier, so the redirect goes out without an HTML body.
 export default defineEventHandler(async (event) => {
-  const [path, query] = (event.node.req.url || '').split('?');
+  const url = event.node.req.url || '';
+  const queryStart = url.indexOf('?');
+  const path = queryStart === -1 ? url : url.slice(0, queryStart);
+  const query = queryStart === -1 ? '' : url.slice(queryStart + 1);
   const match = path.match(COMPANY_PAGE_PATH);
   if (!match) return;
 
