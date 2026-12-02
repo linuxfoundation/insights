@@ -147,7 +147,9 @@ if previous then free(entryKey) end
 
 local function plan(index, field, budget, own)
   local function need()
-    return used(field) + size - budget - (own and freedCaller or freedTier)
+    local freed = freedTier
+    if own then freed = freedCaller end
+    return used(field) + size - budget - freed
   end
   local start = 0
   while need() > 0 do
