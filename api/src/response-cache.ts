@@ -33,6 +33,8 @@ const MAX_ENTRY_BYTES = 1_000_000;
 const REDIS_TIMEOUT_MS = 200;
 // Caps what each TTL tier's entries hold in the shared Redis, however many distinct keys callers ask for.
 export const CACHE_BUDGET_BYTES = 512 * 1024 ** 2;
+// One caller's share of each tier, so a caller asking for ever-new keys can't spend everyone's budget.
+export const CALLER_BUDGET_BYTES = CACHE_BUDGET_BYTES / 16;
 // Redis's own per-key and expiry overhead, so a tiny body still counts at its real cost.
 const KEY_OVERHEAD_BYTES = 128;
 // Room for pod and Redis clocks that disagree about where a window ends.
@@ -81,31 +83,43 @@ export function cacheKey(
 
 // Bytes written per TTL-long window; a live entry was written in the current or previous one.
 const budgetKey = (ttl: number, window: number) => `insights-api:cache-bytes:${ttl}:${window}`;
+const callerBudgetKey = (ttl: number, window: number, caller: string) =>
+  `insights-api:cache-bytes:${ttl}:${window}:${caller}`;
 const windowOf = (now: number, ttl: number) => Math.floor(now / 1000 / ttl);
 
-// Returns false, writing nothing, when the entry would take the cache past its budget.
+// Returns false, writing nothing, when the entry would pass the tier budget or the caller's share.
 export async function storeEntry(
   redis: RedisClient,
   key: string,
   entry: string,
   ttl: number,
+  caller: string | null,
   now = Date.now(),
 ): Promise<boolean> {
   const size = Buffer.byteLength(entry) + Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
   const window = windowOf(now, ttl);
-  const counters = [budgetKey(ttl, window), budgetKey(ttl, window - 1)];
+  const budgets: [string[], number][] = [
+    [[budgetKey(ttl, window), budgetKey(ttl, window - 1)], CACHE_BUDGET_BYTES],
+  ];
+  if (caller !== null) {
+    budgets.push([
+      [callerBudgetKey(ttl, window, caller), callerBudgetKey(ttl, window - 1, caller)],
+      CALLER_BUDGET_BYTES,
+    ]);
+  }
   // Separate reads and writes let concurrent misses overshoot by at most one entry each.
-  const used = (await redis.mGet(counters)).reduce((sum, value) => sum + Number(value ?? 0), 0);
-  if (used + size > CACHE_BUDGET_BYTES) {
+  const used = await redis.mGet(budgets.flatMap(([counters]) => counters));
+  const over = budgets.some(
+    ([, budget], i) => Number(used[2 * i] ?? 0) + Number(used[2 * i + 1] ?? 0) + size > budget,
+  );
+  if (over) {
     return false;
   }
-  const counter = budgetKey(ttl, window);
-  await redis
-    .multi()
-    .set(key, entry, { expiration: { type: 'EX', value: ttl } })
-    .incrBy(counter, size)
-    .expire(counter, 2 * ttl + CLOCK_SKEW_SECONDS)
-    .exec();
+  const write = redis.multi().set(key, entry, { expiration: { type: 'EX', value: ttl } });
+  for (const [[counter]] of budgets) {
+    write.incrBy(counter, size).expire(counter, 2 * ttl + CLOCK_SKEW_SECONDS);
+  }
+  await write.exec();
   return true;
 }
 
@@ -177,7 +191,7 @@ export function cacheResponses(log: FastifyBaseLogger) {
       try {
         if (typeof entry === 'string' && Buffer.byteLength(entry) <= MAX_ENTRY_BYTES) {
           const stored = await withTimeout(
-            storeEntry(redis, key, entry, ttl),
+            storeEntry(redis, key, entry, ttl, request.username),
             REDIS_TIMEOUT_MS,
             abandon,
           );

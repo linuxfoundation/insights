@@ -4,8 +4,10 @@ import tracer from 'dd-trace';
 import type { RouteOptions } from 'fastify';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { USERNAME_CLAIM } from '../src/auth.js';
 import {
   CACHE_BUDGET_BYTES,
+  CALLER_BUDGET_BYTES,
   cacheKey,
   cacheResponses,
   cacheTtl,
@@ -147,7 +149,11 @@ describe('route TTLs', () => {
 describe('cached routes', () => {
   it('leaves a route without a schema uncached, since nothing says which inputs shape it', () => {
     const handler = async () => ({});
-    const route = { method: 'GET', url: '/v1-alpha/whoami', handler } as unknown as RouteOptions;
+    const route = {
+      method: 'GET',
+      url: '/v1-alpha/whoami',
+      handler,
+    } as unknown as RouteOptions;
 
     cacheResponses(console as never)(route);
 
@@ -214,7 +220,7 @@ describe('cache budget', () => {
 
   it('counts the key and its overhead too, so tiny bodies still add up', async () => {
     for (let i = 0; i < 3; i++) {
-      expect(await storeEntry(client, `k${i}`, '[]', SHORT_TTL_SECONDS, now)).toBe(true);
+      expect(await storeEntry(client, `k${i}`, '[]', SHORT_TTL_SECONDS, null, now)).toBe(true);
     }
 
     expect(redis.entries.get(hourCounter(hour))).toBe(String(3 * (2 + 2 + 128)));
@@ -224,23 +230,39 @@ describe('cache budget', () => {
     redis.entries.set(hourCounter(hour - 1), String(CACHE_BUDGET_BYTES - 100 - (50 + overhead)));
     redis.entries.set(hourCounter(hour), '100');
 
-    expect(await storeEntry(client, 'b', 'x'.repeat(51), SHORT_TTL_SECONDS, now)).toBe(false);
-    expect(await storeEntry(client, 'f', 'x'.repeat(50), SHORT_TTL_SECONDS, now)).toBe(true);
+    expect(await storeEntry(client, 'b', 'x'.repeat(51), SHORT_TTL_SECONDS, null, now)).toBe(false);
+    expect(await storeEntry(client, 'f', 'x'.repeat(50), SHORT_TTL_SECONDS, null, now)).toBe(true);
     expect(redis.sets.map(({ key }) => key)).toEqual(['f']);
   });
 
   it('keeps each TTL tier on its own budget', async () => {
     redis.entries.set(dayCounter(day), String(CACHE_BUDGET_BYTES));
 
-    expect(await storeEntry(client, 'd', 'x', LONG_TTL_SECONDS, now)).toBe(false);
-    expect(await storeEntry(client, 'h', 'x', SHORT_TTL_SECONDS, now)).toBe(true);
+    expect(await storeEntry(client, 'd', 'x', LONG_TTL_SECONDS, null, now)).toBe(false);
+    expect(await storeEntry(client, 'h', 'x', SHORT_TTL_SECONDS, null, now)).toBe(true);
     expect(redis.entries.get(dayCounter(day))).toBe(String(CACHE_BUDGET_BYTES));
   });
 
   it('forgets windows whose entries have all expired', async () => {
     redis.entries.set(hourCounter(hour - 2), String(CACHE_BUDGET_BYTES));
 
-    expect(await storeEntry(client, 'k', 'x', SHORT_TTL_SECONDS, now)).toBe(true);
+    expect(await storeEntry(client, 'k', 'x', SHORT_TTL_SECONDS, null, now)).toBe(true);
+  });
+
+  it('counts each caller against its own share as well as the tier', async () => {
+    expect(await storeEntry(client, 'a', 'xx', SHORT_TTL_SECONDS, 'alice', now)).toBe(true);
+
+    expect(redis.entries.get(`${hourCounter(hour)}:alice`)).toBe(String(2 + overhead));
+    expect(redis.entries.get(hourCounter(hour))).toBe(String(2 + overhead));
+  });
+
+  it('stops caching for a caller past its share while others still get cached', async () => {
+    redis.entries.set(`${hourCounter(hour - 1)}:mallory`, String(CALLER_BUDGET_BYTES - 100));
+    redis.entries.set(`${hourCounter(hour)}:mallory`, '100');
+
+    expect(await storeEntry(client, 'm', 'x', SHORT_TTL_SECONDS, 'mallory', now)).toBe(false);
+    expect(await storeEntry(client, 'a', 'x', SHORT_TTL_SECONDS, 'alice', now)).toBe(true);
+    expect(redis.sets.map(({ key }) => key)).toEqual(['a']);
   });
 });
 
@@ -373,6 +395,20 @@ describe('response cache', () => {
     expect((await get(organizationRoute, token, premium)).statusCode).toBe(200);
     expect(redis.sets).toEqual([]);
     expect(lookups()).toEqual(['miss', 'miss']);
+  });
+
+  it("stops caching a caller past its share without touching other callers' writes", async () => {
+    const hour = Math.floor(Date.now() / 1000 / SHORT_TTL_SECONDS);
+    const counter = `insights-api:cache-bytes:${SHORT_TTL_SECONDS}:${hour}`;
+    redis.entries.set(`${counter}:jdoe`, String(CALLER_BUDGET_BYTES));
+
+    expect((await get(organizationRoute, token, premium)).statusCode).toBe(200);
+    expect(redis.sets).toEqual([]);
+
+    const other = `Bearer ${await sign({ claims: { [USERNAME_CLAIM]: 'asmith' } })}`;
+    expect((await get(organizationRoute, other, premium)).statusCode).toBe(200);
+    expect(redis.sets).toHaveLength(1);
+    expect(Number(redis.entries.get(`${counter}:asmith`))).toBeGreaterThan(0);
   });
 
   it('serves from Tinybird while Redis is not ready', async () => {
