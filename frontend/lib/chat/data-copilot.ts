@@ -139,6 +139,21 @@ export class DataCopilot {
   }
 
   /**
+   * Route agent ad-hoc SQL through the same checks as generated queries and drop free-form query tools
+   */
+  private scopeQueryTools(segmentId: string): void {
+    delete this.tbTools['explore_data'];
+    delete this.tbTools['text_to_sql'];
+    const executeQuery = this.tbTools['execute_query'];
+    if (executeQuery) {
+      this.tbTools['execute_query'] = {
+        ...executeQuery,
+        execute: async ({ sql }: { sql: string }) => executeTextToSqlInstructions(sql, segmentId),
+      };
+    }
+  }
+
+  /**
    * Build human-readable overview of available tools for the router agent
    */
   private buildToolsOverview(): void {
@@ -820,6 +835,8 @@ export class DataCopilot {
       await this.fetchBucketId(project);
     }
 
+    this.scopeQueryTools(segmentId ?? '');
+
     // Build messages from conversation history
     const { messages, previousWasClarification } = await this.buildMessagesFromConversation(
       currentQuestion,
@@ -1082,7 +1099,7 @@ export class DataCopilot {
           const sqlExecutionStart = Date.now();
           let queryData;
           try {
-            queryData = await executeTextToSqlInstructions(textToSqlOutput.instructions);
+            queryData = await executeTextToSqlInstructions(textToSqlOutput.instructions, segmentId);
             const sqlExecutionTime = (Date.now() - sqlExecutionStart) / 1000;
 
             // Track successful SQL execution step

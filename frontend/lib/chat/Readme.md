@@ -184,11 +184,11 @@ The instruction execution layer provides functions to execute the instructions g
    - **Formula evaluation**: Arithmetic parser (see formula.ts); the formula is never run as code
 4. Returns combined data array
 
-#### `executeTextToSqlInstructions(query: TextToSqlInstructions)`
+#### `executeTextToSqlInstructions(query: TextToSqlInstructions, segmentId: string)`
 
-1. Executes SQL query via Tinybird's Query API
-2. Handles authentication and formatting
-3. Returns query results as data array
+1. Checks and rewrites the query with `buildScopedCopilotSql` (`sql-guard.ts`): one `SELECT` over the allowed tables (`COPILOT_SQL_TABLES`), each project table narrowed to `segmentId`, at most 1000 rows and 30 s
+2. Throws `CopilotSqlRejectedError` for a query the check refuses, without calling Tinybird
+3. Executes the rewritten query via Tinybird's Query API and returns at most 1000 rows
 
 ### Base Agent Framework
 
@@ -226,7 +226,7 @@ const mcpClient = await createMCPClient({
 
 1. **Data Source Tools**:
    - `list_datasources`: Lists tables and schemas
-   - `execute_query`: Executes custom SQL (Text-to-SQL only)
+   - `execute_query`: Executes custom SQL through the same check as `executeTextToSqlInstructions`; `explore_data` and `text_to_sql` are not offered to the agents
 
 2. **Pipe Tools**:
    - Dynamic tools based on Tinybird workspace
