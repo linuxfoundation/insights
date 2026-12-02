@@ -77,12 +77,17 @@ watch(
     onCleanup(() => {
       stopped = true;
     });
+    const targetKey = [TanstackKey.ORGANIZATION_PAGE, canonicalSlug];
+    // A failed lookup must not leave an error that the target page would render without refetching.
     const target = await queryClient
       .fetchQuery<OrganizationProfile>({
-        queryKey: [TanstackKey.ORGANIZATION_PAGE, canonicalSlug],
+        queryKey: targetKey,
         queryFn: ORGANIZATION_PAGE_API_SERVICE.fetchProfile(canonicalSlug),
       })
-      .catch(() => undefined);
+      .catch(() => {
+        queryClient.removeQueries({ queryKey: targetKey, exact: true });
+        return undefined;
+      });
     if (stopped || route.params.orgSlug !== orgSlug || target?.canonicalSlug !== canonicalSlug) {
       return;
     }
