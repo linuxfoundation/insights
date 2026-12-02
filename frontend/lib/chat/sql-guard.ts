@@ -243,7 +243,11 @@ class ScopedQueryBuilder {
     }
     const value = this.expr().sql;
     this.expectWord('AS');
-    return `${value} AS ${this.name('an alias')}`;
+    const alias = this.name('an alias');
+    if (COPILOT_SQL_TABLES.includes(alias) || this.ctes.has(alias)) {
+      reject(`${alias} is a table or CTE name and can't be used as a WITH alias`);
+    }
+    return `${value} AS ${alias}`;
   }
 
   private select(): string {
@@ -255,7 +259,7 @@ class ScopedQueryBuilder {
     if (this.acceptWord('WHERE')) sql += ` WHERE ${this.expr().sql}`;
     if (this.acceptWord('GROUP')) {
       this.expectWord('BY');
-      sql += ` GROUP BY ${this.exprList()}`;
+      sql += ` GROUP BY ${this.acceptWord('ALL') ? 'ALL' : this.exprList()}`;
       if (this.acceptWord('WITH')) {
         const modifier = this.next().upper;
         if (!['TOTALS', 'ROLLUP', 'CUBE'].includes(modifier ?? '')) this.unexpected();
@@ -277,7 +281,7 @@ class ScopedQueryBuilder {
     if (this.acceptWord('QUALIFY')) sql += ` QUALIFY ${this.expr().sql}`;
     if (this.acceptWord('ORDER')) {
       this.expectWord('BY');
-      sql += ` ORDER BY ${this.list(() => this.orderItem(true)).join(', ')}`;
+      sql += ` ORDER BY ${this.isWord('ALL') ? this.orderAll() : this.list(() => this.orderItem(true)).join(', ')}`;
     }
     if (this.acceptWord('LIMIT')) {
       sql += ` LIMIT ${this.limitValues()}`;
@@ -431,6 +435,13 @@ class ScopedQueryBuilder {
       }
     }
     return sql;
+  }
+
+  private orderAll(): string {
+    this.pos++;
+    const direction = this.peek().upper;
+    if (direction === 'ASC' || direction === 'DESC') return (this.pos++, `ALL ${direction}`);
+    return 'ALL';
   }
 
   private limitValues(): string {
@@ -678,6 +689,11 @@ class ScopedQueryBuilder {
       }
     }
 
+    if ((t.upper === 'DATE' || t.upper === 'TIMESTAMP') && this.peek(1).kind === 'string') {
+      this.pos++;
+      const fn = t.upper === 'DATE' ? 'toDate' : 'toDateTime';
+      return { sql: `${fn}(${this.next().text})`, inSafe: true };
+    }
     if (this.isOp('(', 1)) {
       if (RESERVED.has(t.upper) && !RESERVED_FUNCTIONS.has(t.upper)) this.unexpected();
       return this.functionCall();

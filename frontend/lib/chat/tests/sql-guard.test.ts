@@ -120,6 +120,15 @@ describe('buildScopedCopilotSql', () => {
     ).not.toThrow();
   });
 
+  it('accepts GROUP BY ALL, ORDER BY ALL and typed date literals', () => {
+    const out = scoped(
+      "SELECT platform, count() AS c FROM issues_analyzed WHERE openedAt >= DATE '2024-01-01' AND closedAt < TIMESTAMP '2025-01-01 00:00:00' GROUP BY ALL ORDER BY ALL DESC",
+    );
+    expect(out).toContain("(openedAt >= toDate('2024-01-01'))");
+    expect(out).toContain("toDateTime('2025-01-01 00:00:00')");
+    expect(out).toContain('GROUP BY ALL ORDER BY ALL DESC');
+  });
+
   it('renames CTEs so a CTE named after a real table never reads that table', () => {
     const out = scoped('WITH members_sorted AS (SELECT 1 AS x) SELECT x FROM members_sorted');
     expect(out).toContain('FROM __cte_0 AS members_sorted');
@@ -161,6 +170,14 @@ describe('buildScopedCopilotSql', () => {
     ['a FROM-first main query', 'FROM members_sorted SELECT *'],
     ['an internal function', 'SELECT __getScalar(1) FROM activityTypes'],
     ['the in() function form', "SELECT count() FROM issues_analyzed WHERE in(state, ('open'))"],
+    [
+      'a WITH alias named after an allowed table',
+      'WITH pull_requests_analyzed AS activityTypes SELECT count() FROM activityTypes',
+    ],
+    [
+      'a WITH alias named after a CTE',
+      'WITH base AS (SELECT 1 AS x), 2 AS base SELECT * FROM base',
+    ],
     [
       'a keyword-named table alias',
       'SELECT * FROM issues_analyzed AS using JOIN activityTypes ON 1',
