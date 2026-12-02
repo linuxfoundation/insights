@@ -110,3 +110,15 @@ describe.each(routes)('%s', (_name, path) => {
     expect(mockFetchFromTinybird).not.toHaveBeenCalled();
   });
 });
+
+describe('GET /api/leaderboard/:type', () => {
+  it('returns 404 for an unknown leaderboard type without querying Tinybird', async () => {
+    mockGetQuery.mockReturnValue({});
+    const unknown = {
+      context: { params: { type: 'made-up' }, cmDbPool: {} },
+    } as unknown as H3Event;
+
+    await expect(handlers['./[type]']!(unknown)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
+  });
+});

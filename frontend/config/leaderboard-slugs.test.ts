@@ -3,6 +3,7 @@
 import { describe, expect, test } from 'vitest';
 
 import {
+  LEADERBOARD_KEYS,
   leaderboardKeyFromSlug,
   leaderboardSlug,
   legacyLeaderboardSlug,
@@ -34,5 +35,12 @@ describe('leaderboard slugs', () => {
     expect(legacyLeaderboardSlug('ORGANIZATIONS')).toBe('companies');
     expect(legacyLeaderboardSlug('companies')).toBeUndefined();
     expect(legacyLeaderboardSlug('constructor')).toBeUndefined();
+  });
+
+  test('lists exactly the leaderboards the app shows', async () => {
+    const { default: configs } =
+      await import('~/components/modules/leaderboards/config/index.config');
+
+    expect([...LEADERBOARD_KEYS].sort()).toEqual(configs.map((config) => config.key).sort());
   });
 });

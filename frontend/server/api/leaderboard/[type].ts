@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { LEADERBOARD_KEYS } from '~~/config/leaderboard-slugs';
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
 import {
@@ -23,6 +24,11 @@ export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>
       statusCode: 400,
       statusMessage: 'Leaderboard key is required',
     });
+  }
+
+  // An unknown type 404s, so made-up paths never get a cache entry of their own.
+  if (!LEADERBOARD_KEYS.includes(type)) {
+    throw createError({ statusCode: 404, statusMessage: 'Leaderboard not found' });
   }
 
   if (collectionSlug) {

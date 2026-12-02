@@ -14,6 +14,8 @@ export default {
   tinybirdToken: '',
   highlightedIds: '',
   redisUrl: '',
+  // Route-cache writes stop above this Redis used_memory, leaving room for auth and rate-limit keys.
+  redisCacheMaxBytes: 8 * 1024 ** 3,
   githubApiToken: '',
   githubAppId: '',
   githubAppInstallationId: '',
