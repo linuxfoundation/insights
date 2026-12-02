@@ -15,6 +15,11 @@ permissions:
 jobs:
   lint-test-api-libs:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
     steps:
       - name: Checkout code
         uses: actions/checkout@v2
@@ -37,4 +42,6 @@ jobs:
         run: pnpm --filter @lfx-insights/api build
 
       - name: Test
+        env:
+          API_TEST_REDIS_URL: redis://localhost:6379/15
         run: pnpm --filter @lfx-insights/api --filter @lfx-insights/postgres-client --filter @lfx-insights/tinybird-client --filter @lfx-insights/api-gateway test

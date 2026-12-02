@@ -33,12 +33,12 @@ const MAX_ENTRY_BYTES = 1_000_000;
 const REDIS_TIMEOUT_MS = 200;
 // Caps what each TTL tier's entries hold in the shared Redis, however many distinct keys callers ask for.
 export const CACHE_BUDGET_BYTES = 512 * 1024 ** 2;
-// One caller's share of each tier, so a caller asking for ever-new keys can't spend everyone's budget.
+// One LFID's share of a tier; past it, the caller's own oldest entries make room.
 export const CALLER_BUDGET_BYTES = CACHE_BUDGET_BYTES / 16;
 // Redis's own per-key and expiry overhead, so a tiny body still counts at its real cost.
 const KEY_OVERHEAD_BYTES = 128;
-// Room for pod and Redis clocks that disagree about where a window ends.
-const CLOCK_SKEW_SECONDS = 60;
+// Bounds one write's work in Redis; a write that would need more evictions is skipped.
+const MAX_EVICTIONS = 1000;
 
 type Lookup = 'hit' | 'miss' | 'bypass';
 
@@ -81,13 +81,88 @@ export function cacheKey(
   return `insights-api:cache:${process.env.API_BUILD_SHA || 'local'}:${routeUrl}:${digest}`;
 }
 
-// Bytes written per TTL-long window; a live entry was written in the current or previous one.
-const budgetKey = (ttl: number, window: number) => `insights-api:cache-bytes:${ttl}:${window}`;
-const callerBudgetKey = (ttl: number, window: number, caller: string) =>
-  `insights-api:cache-bytes:${ttl}:${window}:${caller}`;
-const windowOf = (now: number, ttl: number) => Math.floor(now / 1000 / ttl);
+// Each tier keeps an index of its live entries, scored by expiry, and the bytes they hold; each
+// caller keeps the same for its own entries. Members are `<size>:<key>`.
+const STORE_SCRIPT = `
+local entryKey, tierIndex, tierBytes, callerIndex, callerBytes = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
+local entry, ttl, now, size = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
+local tierBudget, callerBudget, maxEvictions = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7])
+local hasCaller = callerIndex ~= ''
+local member = size .. ':' .. entryKey
 
-// Returns false, writing nothing, when the entry would pass the tier budget or the caller's share.
+local function sizeOf(m) return tonumber(string.match(m, '^(%d+):')) end
+local function keyOf(m) return string.match(m, '^%d+:(.*)$') end
+local function used(bytes) return tonumber(redis.call('GET', bytes) or '0') end
+
+local function prune(index, bytes)
+  local expired = redis.call('ZRANGEBYSCORE', index, '-inf', now, 'LIMIT', 0, maxEvictions)
+  for _, m in ipairs(expired) do
+    redis.call('ZREM', index, m)
+    redis.call('DECRBY', bytes, sizeOf(m))
+  end
+  if redis.call('ZCARD', index) == 0 then redis.call('DEL', bytes) end
+end
+
+prune(tierIndex, tierBytes)
+if hasCaller then prune(callerIndex, callerBytes) end
+
+local expiry = now + ttl * 1000
+local function track(index, bytes)
+  if redis.call('ZADD', index, expiry, member) == 1 then redis.call('INCRBY', bytes, size) end
+  redis.call('PEXPIRE', index, ttl * 1000)
+  redis.call('PEXPIRE', bytes, ttl * 1000)
+end
+
+-- A key stored again, by a concurrent miss, is already counted.
+if redis.call('ZSCORE', tierIndex, member) then
+  redis.call('SET', entryKey, entry, 'EX', ttl)
+  track(tierIndex, tierBytes)
+  if hasCaller then track(callerIndex, callerBytes) end
+  return 0
+end
+
+if size > tierBudget or (hasCaller and size > callerBudget) then return -1 end
+
+local evicted = 0
+local function evict(index, bytes, budget, other, otherBytes)
+  while used(bytes) + size > budget do
+    if evicted >= maxEvictions then return false end
+    local popped = redis.call('ZPOPMIN', index)
+    if #popped == 0 then
+      redis.call('DEL', bytes)
+      return true
+    end
+    local m = popped[1]
+    redis.call('DECRBY', bytes, sizeOf(m))
+    -- Only an entry still in the tier index is live; the caller index may hold one the tier evicted.
+    if other == nil or redis.call('ZREM', other, m) == 1 then
+      if other ~= nil then redis.call('DECRBY', otherBytes, sizeOf(m)) end
+      redis.call('DEL', keyOf(m))
+    end
+    evicted = evicted + 1
+  end
+  return true
+end
+
+if hasCaller and not evict(callerIndex, callerBytes, callerBudget, tierIndex, tierBytes) then return -1 end
+if not evict(tierIndex, tierBytes, tierBudget, nil, nil) then return -1 end
+
+redis.call('SET', entryKey, entry, 'EX', ttl)
+track(tierIndex, tierBytes)
+if hasCaller then track(callerIndex, callerBytes) end
+return evicted
+`;
+
+const tierKey = (ttl: number) => `insights-api:cache-index:${ttl}`;
+const tierBytesKey = (ttl: number) => `insights-api:cache-bytes:${ttl}`;
+
+export interface StoreResult {
+  stored: boolean;
+  evicted: number;
+}
+
+// Stores the entry within the tier budget and the caller's share, evicting the caller's own
+// oldest entries first, then the tier's oldest. A null caller (auth disabled) has no share.
 export async function storeEntry(
   redis: RedisClient,
   key: string,
@@ -95,32 +170,26 @@ export async function storeEntry(
   ttl: number,
   caller: string | null,
   now = Date.now(),
-): Promise<boolean> {
-  const size = Buffer.byteLength(entry) + Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
-  const window = windowOf(now, ttl);
-  const budgets: [string[], number][] = [
-    [[budgetKey(ttl, window), budgetKey(ttl, window - 1)], CACHE_BUDGET_BYTES],
-  ];
-  if (caller !== null) {
-    budgets.push([
-      [callerBudgetKey(ttl, window, caller), callerBudgetKey(ttl, window - 1, caller)],
-      CALLER_BUDGET_BYTES,
-    ]);
-  }
-  // Separate reads and writes let concurrent misses overshoot by at most one entry each.
-  const used = await redis.mGet(budgets.flatMap(([counters]) => counters));
-  const over = budgets.some(
-    ([, budget], i) => Number(used[2 * i] ?? 0) + Number(used[2 * i + 1] ?? 0) + size > budget,
+): Promise<StoreResult> {
+  // The key is held three times: the entry and both index members.
+  const size = Buffer.byteLength(entry) + 3 * Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
+  const callerKeys =
+    caller === null ? ['', ''] : [`${tierKey(ttl)}:${caller}`, `${tierBytesKey(ttl)}:${caller}`];
+  const result = Number(
+    await redis.eval(STORE_SCRIPT, {
+      keys: [key, tierKey(ttl), tierBytesKey(ttl), ...callerKeys],
+      arguments: [
+        entry,
+        String(ttl),
+        String(now),
+        String(size),
+        String(CACHE_BUDGET_BYTES),
+        String(CALLER_BUDGET_BYTES),
+        String(MAX_EVICTIONS),
+      ],
+    }),
   );
-  if (over) {
-    return false;
-  }
-  const write = redis.multi().set(key, entry, { expiration: { type: 'EX', value: ttl } });
-  for (const [[counter]] of budgets) {
-    write.incrBy(counter, size).expire(counter, 2 * ttl + CLOCK_SKEW_SECONDS);
-  }
-  await write.exec();
-  return true;
+  return { stored: result >= 0, evicted: Math.max(0, result) };
 }
 
 function report(route: string, lookup: Lookup): void {
@@ -190,13 +259,16 @@ export function cacheResponses(log: FastifyBaseLogger) {
       const entry = reply.serialize(body);
       try {
         if (typeof entry === 'string' && Buffer.byteLength(entry) <= MAX_ENTRY_BYTES) {
-          const stored = await withTimeout(
+          const { stored, evicted } = await withTimeout(
             storeEntry(redis, key, entry, ttl, request.username),
             REDIS_TIMEOUT_MS,
             abandon,
           );
           if (!stored) {
             count('cache.budget_skips', { endpoint: route.url });
+          }
+          if (evicted > 0) {
+            count('cache.evictions', { endpoint: route.url }, evicted);
           }
         }
       } catch (err: unknown) {
