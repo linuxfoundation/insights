@@ -18,6 +18,7 @@ export interface ChatQuota {
 export const CHAT_QUOTAS = {
   stream: { perMinute: 10, perDay: 200 },
   chart: { perMinute: 20, perDay: 400 },
+  moderation: { perMinute: 10, perDay: 100 },
 } satisfies Record<string, ChatQuota>;
 
 const WINDOWS = [
@@ -54,6 +55,7 @@ export async function consumeChatQuota(
 export async function enforceChatQuota(
   event: H3Event,
   route: keyof typeof CHAT_QUOTAS,
+  limitMessage = 'Copilot request limit reached.',
 ): Promise<void> {
   const config = useRuntimeConfig();
   const user = event.context.user as { sub?: string; email?: string } | undefined;
@@ -83,7 +85,7 @@ export async function enforceChatQuota(
     throw createError({
       statusCode: 429,
       statusMessage: 'Too Many Requests',
-      message: `Copilot request limit reached. Please wait ${retryAfter} seconds before trying again.`,
+      message: `${limitMessage} Please wait ${retryAfter} seconds before trying again.`,
     });
   }
 }

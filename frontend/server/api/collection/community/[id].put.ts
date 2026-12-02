@@ -5,6 +5,7 @@ import type { Pool } from 'pg';
 import {
   type CommunityCollection,
   CommunityCollectionRepository,
+  type LockedCollectionState,
   type UpdateCommunityCollectionInput,
 } from '~~/server/repo/communityCollection.repo';
 import { InsightsSsoUserRepository } from '~~/server/repo/insightsSsoUser.repo';
@@ -36,6 +37,8 @@ import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
  * - 401: Unauthorized
  * - 403: Forbidden (not the owner)
  * - 404: Collection not found
+ * - 409: Collection changed during moderation, retry
+ * - 429: Too many moderated updates
  * - 500: Internal Server Error
  */
 export default defineEventHandler(async (event): Promise<CommunityCollection | Error> => {
@@ -117,6 +120,38 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
       username,
     });
 
+    // The text and visibility this request leaves on a row in the given state.
+    const planFor = (row: LockedCollectionState) => ({
+      isPrivate: body.isPrivate ?? row.isPrivate,
+      name: (body.name ?? row.name).trim(),
+      description: (body.description ?? row.description ?? '').trim(),
+    });
+    const keepsPublicText = (row: LockedCollectionState, plan: ReturnType<typeof planFor>) =>
+      !row.isPrivate &&
+      plan.name === row.name.trim() &&
+      plan.description === (row.description ?? '').trim();
+
+    // Moderate before update() takes the row lock and a pooled connection.
+    const snapshot = await repo.findOwnedState(id, ssoUser.id);
+    const planned = planFor(snapshot);
+    let moderated: ReturnType<typeof planFor> | null = null;
+
+    if (!planned.isPrivate && !keepsPublicText(snapshot, planned)) {
+      const guardrailResult = await checkGuardrails(event, [
+        { field: 'name', value: planned.name },
+        { field: 'description', value: planned.description },
+      ]);
+
+      if (guardrailResult.blocked) {
+        throw createError({
+          statusCode: 422,
+          statusMessage: guardrailResult.message,
+          data: { field: guardrailResult.field },
+        });
+      }
+      moderated = planned;
+    }
+
     let wasPublic = false;
     const updated = await repo.update(
       id,
@@ -128,23 +163,17 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
         projects: body.projects,
         repositoryUrls: body.repositoryUrls,
       },
-      // Runs on the locked row, so a concurrent update can't make unchecked text public.
-      async (current) => {
+      // On the locked row: only already-public or just-moderated text may end up public.
+      (current) => {
         wasPublic = !current.isPrivate;
-        if (body.isPrivate ?? current.isPrivate) return;
+        const final = planFor(current);
+        if (final.isPrivate || keepsPublicText(current, final)) return;
+        if (moderated?.name === final.name && moderated.description === final.description) return;
 
-        const guardrailResult = await checkGuardrails([
-          { field: 'name', value: (body.name ?? current.name).trim() },
-          { field: 'description', value: (body.description ?? current.description ?? '').trim() },
-        ]);
-
-        if (guardrailResult.blocked) {
-          throw createError({
-            statusCode: 422,
-            statusMessage: guardrailResult.message,
-            data: { field: guardrailResult.field },
-          });
-        }
+        throw createError({
+          statusCode: 409,
+          statusMessage: 'The collection changed during this update. Please try again.',
+        });
       },
     );
 
