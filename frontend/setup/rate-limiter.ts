@@ -49,7 +49,7 @@ const rateLimiterConfig: RateLimiterConfig = {
     },
     {
       route: '/_og/*',
-      methods: ['GET'],
+      methods: ['GET', 'HEAD'], // nuxt-og-image renders for any method
       maxRequests: 10,
       windowSeconds: 60, // stricter than the default limit to blunt bot-driven OG image render load
       bucket: 'og-image', // one budget however the render params vary; Cloudflare serves cached images
