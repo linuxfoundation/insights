@@ -185,13 +185,14 @@ export async function getTemporalClient(): Promise<Client> {
 
   const config = useRuntimeConfig();
 
-  const dataConverter = isLocal
-    ? undefined
-    : await createDataConverter(
-        config.temporalEncryptionKeyId,
-        config.temporalEncryptionKey,
-        parsePreviousEncryptionKeys(config.temporalEncryptionKeysPrevious),
-      );
+  const dataConverter =
+    isLocal && !config.temporalEncryptionKey
+      ? undefined
+      : await createDataConverter(
+          config.temporalEncryptionKeyId,
+          config.temporalEncryptionKey,
+          parsePreviousEncryptionKeys(config.temporalEncryptionKeysPrevious),
+        );
 
   const connection = await Connection.connect({
     address: config.temporalServerUrl,
