@@ -170,6 +170,23 @@ describe('chart style values', () => {
   });
 });
 
+describe('modifyChartConfig', () => {
+  it('drops a client colour carrying CSS when the model keeps the current palette', async () => {
+    mockGenerateObject.mockResolvedValueOnce({
+      object: { chartConfig: { series: [{ type: 'bar', name: 'count' }] }, dataMapping: [] },
+    });
+    const { modifyChartConfig } = await import('../chart/generator');
+
+    const { config } = await modifyChartConfig(
+      { series: [{ type: 'bar' }], color: [cssInjection] },
+      [{ month: '2025-01', count: 3 }],
+      'make it blue',
+    );
+
+    expect(JSON.stringify(config)).not.toMatch(/url|evil/);
+  });
+});
+
 describe('generateChartConfig', () => {
   it('uses the default palette when the model returns a colour with extra CSS', async () => {
     mockGenerateObject.mockResolvedValueOnce({
