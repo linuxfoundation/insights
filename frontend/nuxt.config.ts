@@ -53,4 +53,9 @@ export default defineNuxtConfig({
   robots,
   ...sitemap,
   ...caching,
+  nitro: {
+    ...caching.nitro,
+    // Lets the Tinybird wrapper find the request's client without threading the event through.
+    experimental: { asyncContext: true },
+  },
 });

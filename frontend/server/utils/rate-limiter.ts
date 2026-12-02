@@ -60,6 +60,11 @@ export function getSubnet(ip: string): string | null {
  * @param secret - Secret to salt the hash
  * @returns The hashed client IP address
  */
+// Null when the request carries no client address (an in-process SSR fetch without forwarded headers).
+export function getClientKey(event: H3Event, secret: string): string | null {
+  return getClientIp(event) === 'unknown' ? null : getHashedClientIp(event, secret);
+}
+
 function getHashedClientIp(event: H3Event, secret: string): string {
   const ip = getClientIp(event);
   const input = `${ip}:${secret}`;
@@ -304,6 +309,7 @@ export async function checkRateLimit(
     }
   }
 
-  // Per-IP check
-  return checkRateLimitInRedis(hashedIp, key, maxRequests, windowSeconds, redisClient);
+  // Per-IP check; a rule bucket pools every path it matches so new slugs or widgets add no budget
+  const clientKey = matchingRule?.bucket ? `${method}:bucket:${matchingRule.bucket}` : key;
+  return checkRateLimitInRedis(hashedIp, clientKey, maxRequests, windowSeconds, redisClient);
 }
