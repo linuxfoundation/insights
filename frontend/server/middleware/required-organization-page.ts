@@ -1,8 +1,8 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { createHash } from 'node:crypto';
 
-const PREFIX = '/api/organization-page/';
+import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 
 // Only hits are cached, so made-up slugs add no keys.
 const organizationExists = defineCachedFunction(
@@ -15,15 +15,16 @@ const organizationExists = defineCachedFunction(
     base: 'redis',
     maxAge: 3600,
     swr: false,
-    getKey: (orgSlug: string) => orgSlug,
+    // Hashed, since Nitro strips punctuation from keys and google-cloud would match googlecloud.
+    getKey: (orgSlug: string) => createHash('sha256').update(orgSlug).digest('hex'),
     validate: (entry) => entry.value === true,
   },
 );
 
-// Decoded like the router does, so an encoded prefix can't skip the check.
-const decodedPath = (path: string): string => {
+// Segments are split before decoding, as the router does, so `%2F` can't move the slug.
+const decodeSegment = (segment: string): string => {
   try {
-    return decodeURIComponent(path.split('?')[0]!);
+    return decodeURIComponent(segment);
   } catch {
     throw createError({ statusCode: 400, statusMessage: 'Invalid path' });
   }
@@ -31,13 +32,20 @@ const decodedPath = (path: string): string => {
 
 // Sorts after rate-limiter.ts; 404s an unknown company before the route cache stores it.
 export default defineEventHandler(async (event) => {
-  const path = decodedPath(event.path);
-  if (!path.startsWith(PREFIX)) {
+  const [, api, route, slug] = event.path.split('?')[0]!.split('/').map(decodeSegment);
+  if (api !== 'api' || route !== 'organization-page' || slug === undefined) {
     return;
   }
 
-  const orgSlug = path.slice(PREFIX.length).split('/')[0];
-  if (orgSlug && !(await organizationExists(orgSlug))) {
+  let exists: boolean;
+  try {
+    exists = !!slug && (await organizationExists(slug));
+  } catch (error) {
+    // A Tinybird outage shouldn't block pages the route cache can still answer.
+    console.warn('organization-page existence check failed', error);
+    return;
+  }
+  if (!exists) {
     throw createError({ statusCode: 404, statusMessage: 'Company not found' });
   }
 });

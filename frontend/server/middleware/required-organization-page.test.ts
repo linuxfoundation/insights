@@ -73,6 +73,30 @@ describe('organization page existence middleware', () => {
     });
   });
 
+  it('checks a slug hidden behind an encoded slash', async () => {
+    mockFetchFromTinybird.mockResolvedValue({ data: [] });
+
+    await expect(
+      handler(eventFor('/api/organization-page/%2Fmade-up-1/contributors')),
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/org_page_profile.json', {
+      orgSlug: '/made-up-1',
+    });
+  });
+
+  it('404s an empty slug without a lookup', async () => {
+    await expect(handler(eventFor('/api/organization-page//kpis'))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
+  });
+
+  it('lets the request through when the existence check itself fails', async () => {
+    mockFetchFromTinybird.mockRejectedValue(new Error('tinybird down'));
+
+    await expect(handler(eventFor('/api/organization-page/google/kpis'))).resolves.toBeUndefined();
+  });
+
   it('ignores other routes', async () => {
     await handler(eventFor('/api/organization/metrics'));
 
