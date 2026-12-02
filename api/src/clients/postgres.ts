@@ -5,9 +5,15 @@ import { createPostgresPool, type Pool } from '@lfx-insights/postgres-client';
 import { requiredEnv } from '../env.js';
 import { UpstreamUnavailableError } from '../lib/errors.js';
 import { timing } from '../metrics.js';
+import { createCallerSlots } from './caller-slots.js';
 import type { RequestLog } from './tinybird.js';
 
 let pool: Pool | undefined;
+
+// Each LFID holds at most 2 of the pool's 20 connections at once, so one caller can't starve the rest.
+export const CM_CALLER_SLOTS = 2;
+const cmSlots = createCallerSlots({ slots: CM_CALLER_SLOTS, queueLimit: 10, waitMs: 5_000 });
+export const cmSlotsInUse = cmSlots.inUse;
 
 export const cmDbEnv = [
   'API_CM_DB_HOST',
@@ -62,7 +68,11 @@ export async function queryCm<T>(
 ): Promise<T[]> {
   const started = performance.now();
   try {
-    const result = await getCmPool().query(sql, params);
+    const result = await cmSlots.run(
+      request.username,
+      () => request.raw?.socket?.destroyed === true,
+      () => getCmPool().query(sql, params),
+    );
     timing('postgres.duration', performance.now() - started, { query_name: name, outcome: 'ok' });
     return result.rows as T[];
   } catch (err: unknown) {

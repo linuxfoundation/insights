@@ -64,8 +64,14 @@ describe('listCollections', () => {
 
   it.each([
     [{ field: 'createdAt', direction: 'desc' }, 'c."createdAt" DESC, c.id ASC'],
-    [{ field: 'likeCount', direction: 'desc' }, '"likeCount" DESC, c.id ASC'],
-    [{ field: 'projectCount', direction: 'asc' }, '"projectCount" ASC, c.id ASC'],
+    [
+      { field: 'likeCount', direction: 'desc' },
+      '(SELECT COUNT(*)::int FROM "collectionLikes" cl WHERE cl."collectionId" = c.id AND cl."deletedAt" IS NULL) DESC, c.id ASC',
+    ],
+    [
+      { field: 'projectCount', direction: 'asc' },
+      '(SELECT COUNT(*)::int FROM "collectionsInsightsProjects" cip JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" AND ip.enabled = true WHERE cip."collectionId" = c.id AND cip."deletedAt" IS NULL) ASC, c.id ASC',
+    ],
     [{ field: 'starred', direction: 'asc' }, 'c.starred DESC, c.name ASC, c.id ASC'],
     [{ field: 'starred', direction: 'desc' }, 'c.starred DESC, c.name ASC, c.id ASC'],
   ] as const)('orders by %j', async (sort, order) => {
@@ -78,6 +84,16 @@ describe('listCollections', () => {
     queryCm.mockResolvedValue([{ id: 'a' }]);
 
     await expect(listCollections(log, baseQuery)).resolves.toEqual([{ id: 'a' }]);
+  });
+
+  it('pages ids first, so skipped rows never run the per-row aggregates', async () => {
+    await listCollections(log, { ...baseQuery, offset: 1_000_000 });
+
+    const paging = normalized().match(/FROM \( (SELECT c\.id FROM collections c .*?) \) page/)?.[1];
+    expect(paging).toContain('LIMIT $1 OFFSET $2');
+    expect(paging).not.toContain('json_agg');
+    expect(paging).not.toContain('collectionsRepositories');
+    expect(paging).not.toContain('collectionLikes');
   });
 });
 

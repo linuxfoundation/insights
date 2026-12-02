@@ -33,14 +33,17 @@ const featuredProjects = `COALESCE((
   ) f
 ), '[]'::json)`;
 
+const projectCount = `(SELECT COUNT(*)::int ${memberProjects})`;
+const likeCount = `(SELECT COUNT(*)::int FROM "collectionLikes" cl
+    WHERE cl."collectionId" = c.id AND cl."deletedAt" IS NULL)`;
+
 const collectionColumns = `
   c.id, c.name, c.slug, c.description, c."ssoUserId", c."logoUrl", c."imageUrl", c.color,
   c."createdAt", c."updatedAt",
   u."displayName" AS "ownerName", u."avatarUrl" AS "ownerLogo",
-  (SELECT COUNT(*)::int ${memberProjects}) AS "projectCount",
+  ${projectCount} AS "projectCount",
   (SELECT COUNT(*)::int ${memberRepositories}) AS "repositoryCount",
-  (SELECT COUNT(*)::int FROM "collectionLikes" cl
-    WHERE cl."collectionId" = c.id AND cl."deletedAt" IS NULL) AS "likeCount",
+  ${likeCount} AS "likeCount",
   ${featuredProjects} AS "featuredProjects"`;
 
 export const collectionSortFields = [
@@ -55,8 +58,8 @@ export type CollectionSortField = (typeof collectionSortFields)[number];
 const sortExpressions: Record<CollectionSortField, string> = {
   name: 'c.name',
   createdAt: 'c."createdAt"',
-  projectCount: '"projectCount"',
-  likeCount: '"likeCount"',
+  projectCount,
+  likeCount,
   starred: 'c.starred',
 };
 
@@ -101,6 +104,8 @@ function orderClause({ field, direction }: CollectionQuery['sort']) {
   return `${order}, c.id ASC`;
 }
 
+// The page's ids are picked first, so the per-row aggregates run for the returned rows only,
+// however deep the offset; sorting by a count computes just that count for the filtered rows.
 export async function listCollections(
   request: RequestLog,
   query: CollectionQuery,
@@ -108,14 +113,19 @@ export async function listCollections(
   const params: unknown[] = [];
   const where = filterClause(query, params);
   params.push(query.limit, query.offset);
+  const order = orderClause(query.sort);
   return queryCm<CollectionRow>(
     request,
     `SELECT ${collectionColumns}
-     FROM collections c
+     FROM (
+       SELECT c.id FROM collections c
+       WHERE ${where}
+       ORDER BY ${order}
+       LIMIT $${params.length - 1} OFFSET $${params.length}
+     ) page
+     JOIN collections c ON c.id = page.id
      LEFT JOIN "insightsSsoUsers" u ON u.id = c."ssoUserId"
-     WHERE ${where}
-     ORDER BY ${orderClause(query.sort)}
-     LIMIT $${params.length - 1} OFFSET $${params.length}`,
+     ORDER BY ${order}`,
     params,
     'listCollections',
   );
