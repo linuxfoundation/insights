@@ -49,7 +49,7 @@ const S3_BUCKETS = new Set([
   'progai-linkedin-avatars',
 ]);
 // Virtual-hosted (bucket.s3.region.amazonaws.com) and path-style (s3.region.amazonaws.com/bucket).
-const S3_HOST = /^(?:([a-z0-9.-]+)\.)?s3[.-](?:[a-z0-9-]+\.)?amazonaws\.com$/;
+const S3_HOST = /^(?:([a-z0-9.-]+)\.)?s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/;
 
 function isAllowedS3(host: string, path: string): boolean {
   const match = S3_HOST.exec(host);
