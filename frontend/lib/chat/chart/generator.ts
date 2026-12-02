@@ -10,7 +10,7 @@ import { lfxColors } from '~/config/styles/colors';
 
 import { analyzeDataForChart, shouldStackBars, normalizeDataForChart } from './analysis';
 import sampleConfig from './base-config';
-import { configSchema, outputSchema } from './types';
+import { configSchema, outputSchema, sanitizeChartStyle } from './types';
 import type { Config, DataMapping, Result } from './types';
 
 const bedrock = createAmazonBedrock({
@@ -79,7 +79,8 @@ export async function generateChartConfig(
       providerOptions,
     });
 
-    const { chartConfig, dataMapping } = object;
+    const { dataMapping } = object;
+    const chartConfig = sanitizeChartStyle(object.chartConfig);
 
     // Force horizontal bars for leaderboard scenarios
     if (dataProfile?.recommendedVisualization?.type === 'leaderboard') {
@@ -119,7 +120,7 @@ export async function generateChartConfig(
       });
     }
 
-    return { config: configSchema.parse(chartConfig), dataMapping };
+    return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
     console.error('Chart generation failed, using fallback', e);
     // Smart fallback
@@ -158,7 +159,7 @@ export async function modifyChartConfig(
       chartConfig.color = currentConfig.color;
     }
 
-    return { config: configSchema.parse(chartConfig), dataMapping };
+    return { config: sanitizeChartStyle(configSchema.parse(chartConfig)), dataMapping };
   } catch (e) {
     console.error('Failed to modify chart config', e);
     throw new Error('Failed to modify chart configuration');
