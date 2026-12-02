@@ -56,7 +56,7 @@ const MODEL_PARAMS = new Set([
   'limit',
   'offset',
 ]);
-const ROW_COUNT_PARAMS = new Set(['count', 'limit']);
+const ROW_COUNT_PARAMS = new Set(['limit']);
 
 export const COPILOT_PIPE_ROW_LIMIT = 1000;
 export const COPILOT_PIPE_TIMEOUT_MS = 30_000;
@@ -112,7 +112,7 @@ export function buildCopilotPipeParams(
     }
   }
   params.project = scope.project;
-  if (scope.bucketId) params.bucketId = String(scope.bucketId);
+  if (scope.bucketId != null) params.bucketId = String(scope.bucketId);
   return params;
 }
 

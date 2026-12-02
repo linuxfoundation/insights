@@ -79,16 +79,17 @@ describe('copilot pipe plans', () => {
     expect(rows).toHaveLength(COPILOT_PIPE_ROW_LIMIT);
   });
 
-  it('scopes pipes that inherit project from shared nodes and caps row counts', async () => {
+  it('scopes pipes that inherit project from shared nodes, caps limit and keeps bucket 0', async () => {
     await executePipeInstructions(
-      plan('activities_cumulative_count', { granularity: 'monthly', limit: 1e9, count: 'all' }),
-      { project: 'kubernetes', bucketId: 2 },
+      plan('activities_cumulative_count', { granularity: 'monthly', limit: 1e9, count: true }),
+      { project: 'kubernetes', bucketId: 0 },
     );
     expect(mockOfetch.mock.calls[0]![1].query).toEqual({
       granularity: 'monthly',
       limit: String(COPILOT_PIPE_ROW_LIMIT),
+      count: 'true',
       project: 'kubernetes',
-      bucketId: '2',
+      bucketId: '0',
     });
   });
 });

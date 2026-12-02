@@ -177,7 +177,7 @@ The instruction execution layer provides functions to execute the instructions g
 
 #### `executePipeInstructions(instructions: PipeInstructions, scope: CopilotPipeScope)`
 
-1. Rejects the plan if a pipe is not in `COPILOT_PIPES` (`pipe-guard.ts`), then executes each pipe via Tinybird with only allow-listed filter parameters; `project` and `bucketId` come from the chat's project, `collectionSlug` and Tinybird options such as `q` are dropped, `limit`/`count` are capped and each pipe returns at most 1000 rows. The agents' `call_endpoint` tool goes through the same checks
+1. Rejects the plan if a pipe is not in `COPILOT_PIPES` (`pipe-guard.ts`), then executes each pipe via Tinybird with only allow-listed filter parameters; `project` and `bucketId` come from the chat's project, `collectionSlug` and Tinybird options such as `q` are dropped, `limit` is capped and each pipe returns at most 1000 rows. The agents' `call_endpoint` tool goes through the same checks
 2. Collects results indexed by pipe ID
 3. Combines results according to output instructions:
    - **Direct mapping**: Simple column-to-column transfer
