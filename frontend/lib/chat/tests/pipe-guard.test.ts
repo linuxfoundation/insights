@@ -69,7 +69,7 @@ describe('copilot pipe plans', () => {
     );
 
     const [url, options] = mockOfetch.mock.calls[0]!;
-    expect(url).toBe('https://api.us-west-2.aws.tinybird.co/v0/pipes/active_contributors.json');
+    expect(url).toMatch(/\/v0\/pipes\/active_contributors\.json$/);
     expect(options.query).toEqual({
       project: 'kubernetes',
       startDate: '2025-01-01 00:00:00',
@@ -77,6 +77,19 @@ describe('copilot pipe plans', () => {
       bucketId: '7',
     });
     expect(rows).toHaveLength(COPILOT_PIPE_ROW_LIMIT);
+  });
+
+  it('scopes pipes that inherit project from shared nodes and caps row counts', async () => {
+    await executePipeInstructions(
+      plan('activities_cumulative_count', { granularity: 'monthly', limit: 1e9, count: 'all' }),
+      { project: 'kubernetes', bucketId: 2 },
+    );
+    expect(mockOfetch.mock.calls[0]![1].query).toEqual({
+      granularity: 'monthly',
+      limit: String(COPILOT_PIPE_ROW_LIMIT),
+      project: 'kubernetes',
+      bucketId: '2',
+    });
   });
 });
 

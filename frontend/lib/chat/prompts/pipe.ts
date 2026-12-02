@@ -28,7 +28,7 @@ Segment ID: ${segmentId || 'not specified'}
 # AVAILABLE TOOLS
 ${tools.join(', ')}
 
-Only these pipes can be executed: ${COPILOT_PIPES.join(', ')}. Inputs a pipe doesn't declare are dropped.
+Only these pipes can be executed: ${COPILOT_PIPES.join(', ')}. Only filter inputs such as startDate, endDate, repos, platform, granularity and activity types are passed; the server sets project.
 
 # YOUR TASK
 
