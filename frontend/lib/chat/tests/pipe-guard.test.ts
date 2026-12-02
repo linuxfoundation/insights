@@ -17,7 +17,16 @@ vi.mock('ofetch', () => ({
   ofetch: (...args: unknown[]) => mockOfetch(...args),
 }));
 
-const declared = ['project', 'startDate', 'repos', 'platform', 'q', 'bucketId', 'format'];
+const declared = [
+  'project',
+  'startDate',
+  'repos',
+  'platform',
+  'q',
+  'bucketId',
+  'format',
+  'collectionSlug',
+];
 const openApi = {
   paths: {
     '/pipes/active_contributors.{format}': {
@@ -38,6 +47,8 @@ const plan = (name: string, inputs: Record<string, unknown> = {}): PipeInstructi
   pipes: [{ id: 'p1', name, inputs }],
   output: [{ type: 'direct', name: 'n', pipeId: 'p1', sourceColumn: 'n' }],
 });
+
+const scope = { project: 'kubernetes' };
 
 const pipeCalls = () =>
   mockOfetch.mock.calls.filter(([url]) => !String(url).endsWith('/openapi.json'));
@@ -63,7 +74,7 @@ describe('copilot pipe plans', () => {
     ['a server-only pipe', 'project_buckets'],
     ['an encoded slash', 'active_contributors%2F..%2Fsql'],
   ])('rejects %s before any request', async (_label, name) => {
-    await expect(executePipeInstructions(plan(name))).rejects.toThrow(/Pipe rejected/);
+    await expect(executePipeInstructions(plan(name), scope)).rejects.toThrow(/Pipe rejected/);
     expect(mockOfetch).not.toHaveBeenCalled();
   });
 
@@ -75,14 +86,14 @@ describe('copilot pipe plans', () => {
       ],
       output: [],
     };
-    await expect(executePipeInstructions(instructions)).rejects.toThrow(/Pipe rejected/);
+    await expect(executePipeInstructions(instructions, scope)).rejects.toThrow(/Pipe rejected/);
     expect(mockOfetch).not.toHaveBeenCalled();
   });
 
-  it('sends only declared parameters, never q, token or a model-chosen bucketId', async () => {
+  it('sends only declared parameters, never q, token or a model-chosen scope', async () => {
     const rows = await executePipeInstructions(
       plan('active_contributors', {
-        project: 'kubernetes',
+        project: 'someone-elses-project',
         startDate: '2025-01-01 00:00:00',
         repos: ['a', 'b'],
         platform: { nested: true },
@@ -90,9 +101,9 @@ describe('copilot pipe plans', () => {
         token: 'other',
         format: 'csv',
         bucketId: 99,
-        collectionSlug: 'x',
+        collectionSlug: 'private-collection',
       }),
-      7,
+      { project: 'kubernetes', bucketId: 7 },
     );
 
     const [url, options] = pipeCalls()[0]!;
@@ -108,7 +119,7 @@ describe('copilot pipe plans', () => {
 
   it('fails closed when the pipe parameters cannot be loaded', async () => {
     mockOfetch.mockRejectedValue(new Error('down'));
-    await expect(buildCopilotPipeParams('active_contributors', {})).rejects.toThrow('down');
+    await expect(buildCopilotPipeParams('active_contributors', {}, scope)).rejects.toThrow('down');
   });
 });
 
@@ -125,6 +136,7 @@ describe('call_endpoint tool', () => {
     };
     internals.tbTools = { call_endpoint: { description: 'call', execute: original } };
     internals.bucketId = 3;
+    (internals as unknown as { projectSlug: string }).projectSlug = 'kubernetes';
     internals.scopeQueryTools('a9ea3ef1-7f6f-4bb1-838c-c8f042e1fa40');
     return { tool: internals.tbTools.call_endpoint!, original };
   };
@@ -142,14 +154,14 @@ describe('call_endpoint tool', () => {
     await tool.execute(
       {
         endpoint_name: 'active_contributors',
-        params: { project: 'k8s', q: 'SELECT 1', bucketId: 1 },
+        params: { project: 'other', collectionSlug: 'private', q: 'SELECT 1', bucketId: 1 },
       },
       {},
     );
     expect(original).toHaveBeenCalledWith(
       {
         endpoint_name: 'active_contributors',
-        params: { project: 'k8s', bucketId: '3' },
+        params: { project: 'kubernetes', bucketId: '3' },
         response_format: undefined,
       },
       {},

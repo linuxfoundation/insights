@@ -35,8 +35,10 @@ export const COPILOT_PIPES = [
 export const COPILOT_PIPE_ROW_LIMIT = 1000;
 export const COPILOT_PIPE_TIMEOUT_MS = 30_000;
 
-// Tinybird options and server-owned values that model output may never set.
-const SERVER_PARAMS = new Set(['q', 'token', 'format', 'bucketId']);
+// Tinybird options, never pipe inputs.
+const TINYBIRD_OPTIONS = new Set(['q', 'token', 'format']);
+// Scope values only the server sets: the chat's own project, never another project or a collection.
+const SERVER_OWNED = new Set(['project', 'bucketId', 'collectionSlug']);
 const PARAMS_TTL_MS = 10 * 60 * 1000;
 
 export class CopilotPipeRejectedError extends Error {}
@@ -68,7 +70,7 @@ const loadPipeParams = async (): Promise<Map<string, Set<string>>> => {
     const name = /^\/pipes\/([A-Za-z0-9_]+)\.\{format\}$/.exec(path)?.[1];
     if (!name || !COPILOT_PIPES.includes(name)) continue;
     const declared = (item.get?.parameters ?? [])
-      .filter((p) => p.in === 'query' && p.name && !SERVER_PARAMS.has(p.name))
+      .filter((p) => p.in === 'query' && p.name && !TINYBIRD_OPTIONS.has(p.name))
       .map((p) => p.name!);
     params.set(name, new Set(declared));
   }
@@ -101,35 +103,41 @@ export function assertCopilotPipe(name: unknown): asserts name is string {
   }
 }
 
+export interface CopilotPipeScope {
+  project: string;
+  bucketId?: number | null;
+}
+
 /**
  * Keeps only parameters the pipe declares, drops Tinybird options such as q,
- * and sets bucketId from the server.
+ * and sets the project, bucket and collection scope from the server.
  */
 export async function buildCopilotPipeParams(
   name: string,
   inputs: unknown,
-  bucketId?: number | null,
+  scope: CopilotPipeScope,
 ): Promise<Record<string, string>> {
   assertCopilotPipe(name);
   const declared = (await getPipeParams()).get(name) ?? reject(`${name} is not available`);
   const params: Record<string, string> = {};
   if (inputs && typeof inputs === 'object') {
     for (const [key, value] of Object.entries(inputs)) {
-      if (!declared.has(key)) continue;
+      if (!declared.has(key) || SERVER_OWNED.has(key)) continue;
       const text = paramValue(value);
       if (text !== null) params[key] = text;
     }
   }
-  if (bucketId) params.bucketId = String(bucketId);
+  if (declared.has('project')) params.project = scope.project;
+  if (scope.bucketId && declared.has('bucketId')) params.bucketId = String(scope.bucketId);
   return params;
 }
 
 export async function fetchCopilotPipe(
   name: string,
   inputs: unknown,
-  bucketId?: number | null,
+  scope: CopilotPipeScope,
 ): Promise<Record<string, unknown>[]> {
-  const params = await buildCopilotPipeParams(name, inputs, bucketId);
+  const params = await buildCopilotPipeParams(name, inputs, scope);
   const response = await ofetch<{ data?: Record<string, unknown>[] }>(
     `${tinybirdBaseUrl()}/v0/pipes/${encodeURIComponent(name)}.json`,
     {

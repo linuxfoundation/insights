@@ -63,6 +63,8 @@ export class DataCopilot {
 
   /** Tinybird bucketId for the current project — fetched once and reused across all pipe calls */
   private bucketId: number | null = null;
+  /** Validated slug of the project this chat runs on */
+  private projectSlug = '';
 
   /** Tinybird MCP server URL */
   private tbMcpUrl: string = '';
@@ -159,7 +161,10 @@ export class DataCopilot {
           options: unknown,
         ) => {
           assertCopilotPipe(endpoint_name);
-          const scopedParams = await buildCopilotPipeParams(endpoint_name, params, this.bucketId);
+          const scopedParams = await buildCopilotPipeParams(endpoint_name, params, {
+            project: this.projectSlug,
+            bucketId: this.bucketId,
+          });
           return callEndpointExecute(
             { endpoint_name, params: scopedParams, response_format },
             options,
@@ -844,6 +849,7 @@ export class DataCopilot {
   async streamingAgentRequestHandler({
     currentQuestion,
     segmentId,
+    projectSlug,
     projectName,
     pipe,
     parameters,
@@ -856,10 +862,8 @@ export class DataCopilot {
     const date = new Date().toISOString().slice(0, 10);
 
     // Fetch bucketId once upfront — required by all Tinybird pipes for data partitioning
-    const project = (parameters as any)?.project;
-    if (project) {
-      await this.fetchBucketId(project);
-    }
+    this.projectSlug = projectSlug;
+    await this.fetchBucketId(projectSlug);
 
     this.scopeQueryTools(segmentId ?? '');
 
@@ -1308,7 +1312,10 @@ export class DataCopilot {
     // Execute the pipes according to the instructions and combine results (don't stream data yet, auditor will do it)
     const pipeExecutionStart = Date.now();
     try {
-      const combinedData = await executePipeInstructions(pipeOutput.instructions, this.bucketId);
+      const combinedData = await executePipeInstructions(pipeOutput.instructions, {
+        project: this.projectSlug,
+        bucketId: this.bucketId,
+      });
       const pipeExecutionTime = (Date.now() - pipeExecutionStart) / 1000;
 
       // Track successful pipe execution step

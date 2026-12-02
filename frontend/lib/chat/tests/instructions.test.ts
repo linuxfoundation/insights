@@ -65,7 +65,7 @@ const dateJoinInstructions = (formula: string): PipeInstructions => ({
 });
 
 const resultFor = async (formula: string, build = formulaInstructions) => {
-  const rows = await executePipeInstructions(build(formula));
+  const rows = await executePipeInstructions(build(formula), { project: 'kubernetes' });
   return rows[0]?.Result;
 };
 

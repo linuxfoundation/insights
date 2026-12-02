@@ -73,6 +73,7 @@ export default defineEventHandler(async (event): Promise<Response | Error> => {
         await dataCopilot.streamingAgentRequestHandler({
           currentQuestion: question,
           segmentId: segmentId,
+          projectSlug,
           projectName,
           pipe,
           parameters,

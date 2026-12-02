@@ -4,7 +4,12 @@
 import { ofetch } from 'ofetch';
 
 import { evaluateFormula } from './formula';
-import { assertCopilotPipe, CopilotPipeRejectedError, fetchCopilotPipe } from './pipe-guard';
+import {
+  assertCopilotPipe,
+  CopilotPipeRejectedError,
+  type CopilotPipeScope,
+  fetchCopilotPipe,
+} from './pipe-guard';
 import {
   buildScopedCopilotSql,
   COPILOT_SQL_MAX_EXECUTION_SECONDS,
@@ -26,7 +31,7 @@ function computeFormulaColumn(
 // Function to execute pipe instructions and combine results
 export async function executePipeInstructions(
   instructions: PipeInstructions,
-  bucketId?: number | null,
+  scope: CopilotPipeScope,
 ): Promise<any[]> {
   // Reject the whole plan before any request if it names a pipe outside the allow-list.
   for (const pipeInstruction of instructions.pipes) assertCopilotPipe(pipeInstruction.name);
@@ -38,7 +43,7 @@ export async function executePipeInstructions(
       pipeResults[pipeInstruction.id] = await fetchCopilotPipe(
         pipeInstruction.name,
         pipeInstruction.inputs,
-        bucketId,
+        scope,
       );
     } catch (error) {
       if (error instanceof CopilotPipeRejectedError) throw error;
