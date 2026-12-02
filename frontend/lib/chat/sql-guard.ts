@@ -483,9 +483,9 @@ class ScopedQueryBuilder {
   private ternary(): Expr {
     const condition = this.or();
     if (!this.acceptOp('?')) return condition;
-    const then = this.ternary();
+    const then = this.nested(() => this.ternary());
     this.expectOp(':');
-    const otherwise = this.ternary();
+    const otherwise = this.nested(() => this.ternary());
     return {
       sql: `if(${condition.sql}, ${then.sql}, ${otherwise.sql})`,
       inSafe: condition.inSafe && then.inSafe && otherwise.inSafe,

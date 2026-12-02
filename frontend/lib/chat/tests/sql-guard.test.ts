@@ -366,6 +366,11 @@ describe('buildScopedCopilotSql', () => {
     expect(() => scoped(sql)).toThrow(/Query rejected/);
   });
 
+  it('rejects deeply chained ternaries as a rejection, not a stack overflow', () => {
+    const chain = `${'1 ? '.repeat(5000)}1${' : 1'.repeat(5000)}`;
+    expect(() => scoped(`SELECT ${chain} FROM activityTypes`)).toThrow(/Query rejected/);
+  });
+
   it('rejects any query when the project segment is unknown', () => {
     expect(() => buildScopedCopilotSql('SELECT * FROM activityTypes', '')).toThrow(
       /Query rejected/,
