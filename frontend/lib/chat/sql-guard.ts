@@ -36,9 +36,9 @@ const FROM_CLAUSE_END =
   /^(WHERE|PREWHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|QUALIFY|UNION|INTERSECT|EXCEPT)\b/i;
 const JOIN_START =
   /^(JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|GLOBAL|ANY|ALL|SEMI|ANTI|ASOF|PASTE)\b/i;
-// Words after which in( is the function form in(value, set) rather than the IN operator.
-const IN_FUNCTION_CONTEXT =
-  /(^|[(,=<>+\-*/]|\b(SELECT|WHERE|PREWHERE|HAVING|AND|OR|ON|WHEN|THEN|ELSE|BY))$/i;
+// Keywords that can't be used as aliases, so they always read as syntax to the checks below.
+const RESERVED_ALIAS =
+  /\bAS\s+(WHERE|PREWHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|QUALIFY|UNION|INTERSECT|EXCEPT|SETTINGS|FORMAT|ON|USING|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|GLOBAL|ANY|ALL|SEMI|ANTI|ASOF|PASTE|ARRAY|FROM|SELECT|WITH|IN|NOT|AND|OR|WHEN|THEN|ELSE|BY|FINAL|SAMPLE|OFFSET|FETCH|INTERVAL)\b/i;
 const SEGMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class CopilotSqlRejectedError extends Error {}
@@ -157,7 +157,7 @@ const hasCommaJoin = (sql: string, fromEnd: number): boolean => {
       if (ch === ',' && !inUsing) return true;
       if (atWord && FROM_CLAUSE_END.test(sql.slice(i))) return false;
       // An unparenthesized USING a, b column list runs until the next join.
-      if (atWord && /^USING\s*(?!\s|\()/i.test(sql.slice(i))) inUsing = true;
+      if (atWord && /^USING\b(?!\s*\()/i.test(sql.slice(i))) inUsing = true;
       else if (atWord && JOIN_START.test(sql.slice(i))) inUsing = false;
     }
   }
@@ -225,6 +225,8 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
   const isCteReference = (name: string, index: number) =>
     index > (cteDefinitionEnds.get(name) ?? Infinity);
 
+  const reservedAlias = masked.match(RESERVED_ALIAS);
+  if (reservedAlias) reject(`${reservedAlias[1]} can't be used as an alias`);
   if (/\bIN\s*(?=[^\s(A-Za-z_])/i.test(masked)) {
     reject('IN must be followed by a list, a subquery or a CTE name');
   }
@@ -238,12 +240,12 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
     const open = m.index! + m[0].length - 1;
     const args = masked.slice(open + 1, closingParenIndex(masked, open));
     if (/^\s*(SELECT|WITH)\b/i.test(args)) continue;
-    const isFunctionForm =
-      !/^in/i.test(m[0]) || IN_FUNCTION_CONTEXT.test(masked.slice(0, m.index!).trimEnd());
-    // The function form's first argument is the value being tested; only the set is restricted.
-    const setArgs = isFunctionForm ? splitTopLevel(args).slice(1) : splitTopLevel(args);
-    for (const arg of setArgs) {
+    // A lone operand may be read as a table; in a list, earlier items are values (in(value, set)
+    // or a tuple), so they may be plain column names, while the last item is always checked.
+    const items = splitTopLevel(args);
+    for (const [index, arg] of items.entries()) {
       let name = arg.trim();
+      if (index < items.length - 1 && /^[A-Za-z_][\w.]*$/.test(name)) continue;
       while (name.startsWith('(') && closingParenIndex(name, 0) === name.length - 1) {
         name = name.slice(1, -1).trim();
       }

@@ -189,6 +189,22 @@ describe('buildScopedCopilotSql', () => {
     ['a bare INTERVAL in an IN list', 'SELECT count() FROM issues_analyzed WHERE id IN (interval)'],
     ['dictIsIn', "SELECT dictIsIn('hierarchy', 6, 3) FROM activityTypes"],
     [
+      'a comma join after an alias starting with using',
+      'SELECT m.* FROM activityTypes usingx, members_sorted m LIMIT 1',
+    ],
+    [
+      'a keyword alias hiding a comma join',
+      'SELECT m.* FROM activityTypes AS where, issues_analyzed AS m LIMIT 1',
+    ],
+    [
+      'a keyword-named column before IN',
+      'SELECT tuple(*) AS on FROM issues_analyzed WHERE on IN (issues_analyzed) LIMIT 1',
+    ],
+    [
+      'a table as the last item of an IN list',
+      'SELECT count() FROM issues_analyzed WHERE id IN (1, members_sorted)',
+    ],
+    [
       'a comma join after a parenthesized USING list',
       'SELECT m.* FROM activityTypes a JOIN activityTypes b USING (activityType), members_sorted m LIMIT 1',
     ],
