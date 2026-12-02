@@ -30,7 +30,17 @@ const RESERVED = new Set(
   ).split(' '),
 );
 // Reserved words that are also ordinary function names, e.g. left(s, 3) or any(x).
-const RESERVED_FUNCTIONS = new Set(['LEFT', 'RIGHT', 'ANY', 'ARRAY', 'REPLACE', 'RANGE', 'FORMAT']);
+const RESERVED_FUNCTIONS = new Set([
+  'LEFT',
+  'RIGHT',
+  'ANY',
+  'ARRAY',
+  'REPLACE',
+  'RANGE',
+  'FORMAT',
+  'LIKE',
+  'ILIKE',
+]);
 
 // Functions that read data outside the query's own tables, or take a table as an argument.
 const FORBIDDEN_FUNCTIONS =

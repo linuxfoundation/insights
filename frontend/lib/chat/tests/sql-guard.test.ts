@@ -120,6 +120,14 @@ describe('buildScopedCopilotSql', () => {
     ).not.toThrow();
   });
 
+  it('accepts function forms of reserved words offered in the prompt', () => {
+    const out = scoped(
+      "SELECT any(platform) AS p, left(channel, 3) AS l FROM issues_analyzed WHERE like(channel, '%k8s%') AND ilike(platform, 'git%')",
+    );
+    expect(out).toContain("like(channel, '%k8s%')");
+    expect(out).toContain("ilike(platform, 'git%')");
+  });
+
   it('accepts GROUP BY ALL, ORDER BY ALL and typed date literals', () => {
     const out = scoped(
       "SELECT platform, count() AS c FROM issues_analyzed WHERE openedAt >= DATE '2024-01-01' AND closedAt < TIMESTAMP '2025-01-01 00:00:00' GROUP BY ALL ORDER BY ALL DESC",
