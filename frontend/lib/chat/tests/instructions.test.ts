@@ -3,7 +3,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executePipeInstructions } from '../instructions';
-import { resetCopilotPipeParamsCache } from '../pipe-guard';
 import type { PipeInstructions } from '../types';
 
 const mockOfetch = vi.fn();
@@ -15,15 +14,6 @@ vi.mock('ofetch', () => ({
 const rowsByPipe: Record<string, Record<string, unknown>[]> = {
   active_contributors: [{ count: 150, startDate: '2025-01-06' }],
   active_organizations: [{ count: 100, startDate: '2024-12-30' }],
-};
-
-const openApi = {
-  paths: Object.fromEntries(
-    Object.keys(rowsByPipe).map((pipe) => [
-      `/pipes/${pipe}.{format}`,
-      { get: { parameters: [{ name: 'project', in: 'query' }] } },
-    ]),
-  ),
 };
 
 const formulaInstructions = (formula: string): PipeInstructions => ({
@@ -72,9 +62,7 @@ const resultFor = async (formula: string, build = formulaInstructions) => {
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN = 'test-token';
-  resetCopilotPipeParamsCache();
   mockOfetch.mockImplementation((url: string) => {
-    if (url.endsWith('/v0/pipes/openapi.json')) return Promise.resolve(openApi);
     const pipe = /\/v0\/pipes\/([^.]+)\.json/.exec(url)?.[1] ?? '';
     return Promise.resolve({ data: rowsByPipe[pipe] ?? [] });
   });

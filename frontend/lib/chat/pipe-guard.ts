@@ -2,44 +2,284 @@
 // SPDX-License-Identifier: MIT
 import { ofetch } from 'ofetch';
 
-// Project metric endpoints the copilot may call; the token also reads a few server-only pipes.
-export const COPILOT_PIPES = [
-  'active_contributors',
-  'active_days',
-  'active_organizations',
-  'activities_count',
-  'activities_cumulative_count',
-  'activity_heatmap_by_weekday_and_2hours_blocks',
-  'contributor_retention',
-  'contributors_geo_distribution',
-  'issues_average_resolve_velocity',
-  'median_time_to_close',
-  'median_time_to_review',
-  'organization_dependency',
-  'organization_retention',
-  'organizations_geo_distribution',
-  'organizations_leaderboard',
-  'package_metrics',
-  'packages',
-  'patchsets_per_review',
-  'pull_requests_average_resolve_velocity',
-  'pull_requests_average_time_to_first_review',
-  'pull_requests_average_time_to_merge',
-  'pull_requests_merge_lead_time',
-  'pull_requests_review_time_by_size',
-  'review_efficiency',
-  'search_volume',
-  'security_and_best_practices',
-];
+// Project metric endpoints the copilot may call, each with the query parameters it declares.
+// The copilot token also reads server-only and cross-project pipes, which are left out on purpose.
+const COPILOT_PIPE_PARAMS: Record<string, string[]> = {
+  active_contributors: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  active_days: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  active_organizations: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  activities_count: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  activities_cumulative_count: ['granularity'],
+  activity_heatmap_by_weekday_and_2hours_blocks: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'repos',
+    'startDate',
+  ],
+  contributor_retention: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  contributors_geo_distribution: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  issues_average_resolve_velocity: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'repos',
+    'startDate',
+  ],
+  median_time_to_close: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'granularity',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  median_time_to_review: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'granularity',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  organization_dependency: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'count',
+    'endDate',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'limit',
+    'offset',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  organization_retention: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  organizations_geo_distribution: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'endDate',
+    'granularity',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  organizations_leaderboard: [
+    'project',
+    'activity_type',
+    'activity_types',
+    'bucketId',
+    'collectionSlug',
+    'count',
+    'endDate',
+    'includeCodeContributions',
+    'includeCollaborations',
+    'includeOtherContributions',
+    'limit',
+    'offset',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  package_metrics: [
+    'project',
+    'collectionSlug',
+    'ecosystem',
+    'endDate',
+    'granularity',
+    'name',
+    'repos',
+    'startDate',
+  ],
+  packages: ['project', 'collectionSlug', 'repos', 'search'],
+  patchsets_per_review: [
+    'project',
+    'collectionSlug',
+    'dataType',
+    'dataType_val',
+    'endDate',
+    'excluded',
+    'granularity',
+    'repos',
+    'startDate',
+  ],
+  pull_requests_average_resolve_velocity: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'repos',
+    'startDate',
+  ],
+  pull_requests_average_time_to_first_review: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'granularity',
+    'repos',
+    'startDate',
+  ],
+  pull_requests_average_time_to_merge: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'granularity',
+    'repos',
+    'startDate',
+  ],
+  pull_requests_merge_lead_time: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'repos',
+    'startDate',
+  ],
+  pull_requests_review_time_by_size: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'repos',
+    'startDate',
+  ],
+  review_efficiency: [
+    'project',
+    'collectionSlug',
+    'endDate',
+    'excluded',
+    'granularity',
+    'platform',
+    'repos',
+    'startDate',
+  ],
+  search_volume: ['project', 'collectionSlug', 'endDate', 'repos', 'startDate'],
+  security_and_best_practices: ['project', 'repos'],
+};
+
+export const COPILOT_PIPES = Object.keys(COPILOT_PIPE_PARAMS);
 
 export const COPILOT_PIPE_ROW_LIMIT = 1000;
 export const COPILOT_PIPE_TIMEOUT_MS = 30_000;
 
-// Tinybird options, never pipe inputs.
-const TINYBIRD_OPTIONS = new Set(['q', 'token', 'format']);
 // Scope values only the server sets: the chat's own project, never another project or a collection.
 const SERVER_OWNED = new Set(['project', 'bucketId', 'collectionSlug']);
-const PARAMS_TTL_MS = 10 * 60 * 1000;
 
 export class CopilotPipeRejectedError extends Error {}
 
@@ -47,46 +287,10 @@ const reject = (reason: string): never => {
   throw new CopilotPipeRejectedError(`Pipe rejected: ${reason}`);
 };
 
-interface OpenApiDocument {
-  paths?: Record<string, { get?: { parameters?: Array<{ name?: string; in?: string }> } }>;
+export interface CopilotPipeScope {
+  project: string;
+  bucketId?: number | null;
 }
-
-let paramsCache: { at: number; params: Promise<Map<string, Set<string>>> } | null = null;
-
-const tinybirdBaseUrl = () =>
-  process.env.NUXT_TINYBIRD_BASE_URL || 'https://api.us-west-2.aws.tinybird.co';
-
-const copilotToken = () =>
-  process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN || reject('Tinybird token is not defined');
-
-// Query parameters each endpoint declares, as Tinybird publishes them for the copilot token.
-const loadPipeParams = async (): Promise<Map<string, Set<string>>> => {
-  const doc = await ofetch<OpenApiDocument>(`${tinybirdBaseUrl()}/v0/pipes/openapi.json`, {
-    headers: { Authorization: `Bearer ${copilotToken()}` },
-    timeout: COPILOT_PIPE_TIMEOUT_MS,
-  });
-  const params = new Map<string, Set<string>>();
-  for (const [path, item] of Object.entries(doc.paths ?? {})) {
-    const name = /^\/pipes\/([A-Za-z0-9_]+)\.\{format\}$/.exec(path)?.[1];
-    if (!name || !COPILOT_PIPES.includes(name)) continue;
-    const declared = (item.get?.parameters ?? [])
-      .filter((p) => p.in === 'query' && p.name && !TINYBIRD_OPTIONS.has(p.name))
-      .map((p) => p.name!);
-    params.set(name, new Set(declared));
-  }
-  return params;
-};
-
-const getPipeParams = (): Promise<Map<string, Set<string>>> => {
-  if (!paramsCache || Date.now() - paramsCache.at > PARAMS_TTL_MS) {
-    const params = loadPipeParams();
-    params.catch(() => {
-      paramsCache = null;
-    });
-    paramsCache = { at: Date.now(), params };
-  }
-  return paramsCache.params;
-};
 
 const paramValue = (value: unknown): string | null => {
   if (typeof value === 'string') return value || null;
@@ -98,27 +302,22 @@ const paramValue = (value: unknown): string | null => {
 };
 
 export function assertCopilotPipe(name: unknown): asserts name is string {
-  if (typeof name !== 'string' || !COPILOT_PIPES.includes(name)) {
+  if (typeof name !== 'string' || !Object.hasOwn(COPILOT_PIPE_PARAMS, name)) {
     reject(`${String(name)} is not an allowed pipe (allowed: ${COPILOT_PIPES.join(', ')})`);
   }
 }
 
-export interface CopilotPipeScope {
-  project: string;
-  bucketId?: number | null;
-}
-
 /**
- * Keeps only parameters the pipe declares, drops Tinybird options such as q,
+ * Keeps only parameters the pipe declares, which excludes Tinybird options such as q,
  * and sets the project, bucket and collection scope from the server.
  */
-export async function buildCopilotPipeParams(
-  name: string,
+export function buildCopilotPipeParams(
+  name: unknown,
   inputs: unknown,
   scope: CopilotPipeScope,
-): Promise<Record<string, string>> {
+): Record<string, string> {
   assertCopilotPipe(name);
-  const declared = (await getPipeParams()).get(name) ?? reject(`${name} is not available`);
+  const declared = new Set(COPILOT_PIPE_PARAMS[name]);
   const params: Record<string, string> = {};
   if (inputs && typeof inputs === 'object') {
     for (const [key, value] of Object.entries(inputs)) {
@@ -137,18 +336,18 @@ export async function fetchCopilotPipe(
   inputs: unknown,
   scope: CopilotPipeScope,
 ): Promise<Record<string, unknown>[]> {
-  const params = await buildCopilotPipeParams(name, inputs, scope);
+  const params = buildCopilotPipeParams(name, inputs, scope);
+  const token =
+    process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN ||
+    reject('Tinybird token is not defined');
+  const baseUrl = process.env.NUXT_TINYBIRD_BASE_URL || 'https://api.us-west-2.aws.tinybird.co';
   const response = await ofetch<{ data?: Record<string, unknown>[] }>(
-    `${tinybirdBaseUrl()}/v0/pipes/${encodeURIComponent(name)}.json`,
+    `${baseUrl}/v0/pipes/${encodeURIComponent(name)}.json`,
     {
       query: params,
-      headers: { Authorization: `Bearer ${copilotToken()}` },
+      headers: { Authorization: `Bearer ${token}` },
       timeout: COPILOT_PIPE_TIMEOUT_MS,
     },
   );
   return (response.data ?? []).slice(0, COPILOT_PIPE_ROW_LIMIT);
 }
-
-export const resetCopilotPipeParamsCache = () => {
-  paramsCache = null;
-};

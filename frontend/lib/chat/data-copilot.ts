@@ -161,7 +161,7 @@ export class DataCopilot {
           options: unknown,
         ) => {
           assertCopilotPipe(endpoint_name);
-          const scopedParams = await buildCopilotPipeParams(endpoint_name, params, {
+          const scopedParams = buildCopilotPipeParams(endpoint_name, params, {
             project: this.projectSlug,
             bucketId: this.bucketId,
           });

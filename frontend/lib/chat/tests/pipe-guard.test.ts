@@ -4,11 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { DataCopilot } from '../data-copilot';
 import { executePipeInstructions } from '../instructions';
-import {
-  buildCopilotPipeParams,
-  COPILOT_PIPE_ROW_LIMIT,
-  resetCopilotPipeParamsCache,
-} from '../pipe-guard';
+import { COPILOT_PIPE_ROW_LIMIT } from '../pipe-guard';
 import type { PipeInstructions } from '../types';
 
 const mockOfetch = vi.fn();
@@ -17,32 +13,6 @@ vi.mock('ofetch', () => ({
   ofetch: (...args: unknown[]) => mockOfetch(...args),
 }));
 
-const declared = [
-  'project',
-  'startDate',
-  'repos',
-  'platform',
-  'q',
-  'bucketId',
-  'format',
-  'collectionSlug',
-];
-const openApi = {
-  paths: {
-    '/pipes/active_contributors.{format}': {
-      get: {
-        parameters: [
-          ...declared.map((name) => ({ name, in: 'query' })),
-          { name: 'format', in: 'path' },
-        ],
-      },
-    },
-    '/pipes/project_buckets.{format}': {
-      get: { parameters: [{ name: 'project', in: 'query' }] },
-    },
-  },
-};
-
 const plan = (name: string, inputs: Record<string, unknown> = {}): PipeInstructions => ({
   pipes: [{ id: 'p1', name, inputs }],
   output: [{ type: 'direct', name: 'n', pipeId: 'p1', sourceColumn: 'n' }],
@@ -50,20 +20,12 @@ const plan = (name: string, inputs: Record<string, unknown> = {}): PipeInstructi
 
 const scope = { project: 'kubernetes' };
 
-const pipeCalls = () =>
-  mockOfetch.mock.calls.filter(([url]) => !String(url).endsWith('/openapi.json'));
-
 beforeEach(() => {
   vi.clearAllMocks();
-  resetCopilotPipeParamsCache();
   process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN = 'test-token';
-  mockOfetch.mockImplementation((url: string) =>
-    Promise.resolve(
-      url.endsWith('/v0/pipes/openapi.json')
-        ? openApi
-        : { data: Array.from({ length: COPILOT_PIPE_ROW_LIMIT + 5 }, (_, n) => ({ n })) },
-    ),
-  );
+  mockOfetch.mockResolvedValue({
+    data: Array.from({ length: COPILOT_PIPE_ROW_LIMIT + 5 }, (_, n) => ({ n })),
+  });
 });
 
 describe('copilot pipe plans', () => {
@@ -106,7 +68,7 @@ describe('copilot pipe plans', () => {
       { project: 'kubernetes', bucketId: 7 },
     );
 
-    const [url, options] = pipeCalls()[0]!;
+    const [url, options] = mockOfetch.mock.calls[0]!;
     expect(url).toBe('https://api.us-west-2.aws.tinybird.co/v0/pipes/active_contributors.json');
     expect(options.query).toEqual({
       project: 'kubernetes',
@@ -115,11 +77,6 @@ describe('copilot pipe plans', () => {
       bucketId: '7',
     });
     expect(rows).toHaveLength(COPILOT_PIPE_ROW_LIMIT);
-  });
-
-  it('fails closed when the pipe parameters cannot be loaded', async () => {
-    mockOfetch.mockRejectedValue(new Error('down'));
-    await expect(buildCopilotPipeParams('active_contributors', {}, scope)).rejects.toThrow('down');
   });
 });
 
