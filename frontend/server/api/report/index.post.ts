@@ -3,6 +3,7 @@
 import { createGitHubIssue, createInternalIssue } from '~~/server/data/github/github.api';
 import { getAuthUsername } from '~~/server/utils/common';
 import { logError } from '~~/server/utils/log';
+import { claimQuota, REPORT_ISSUE_POLICY } from '~~/server/utils/quota';
 import { buildIssueTitle, buildIssueBody, buildInternalIssueBody } from '~~/server/utils/report';
 import type { DecodedOidcToken } from '~~/types/auth/auth-jwt.types';
 import type { ReportRequest } from '~~/types/report/requests.types';
@@ -21,10 +22,12 @@ export default defineEventHandler(async (event): Promise<string> => {
   const title = buildIssueTitle(body);
   const issueBody = buildIssueBody(body);
 
+  const releaseQuota = await claimQuota(event, REPORT_ISSUE_POLICY, []);
   let issueData: Awaited<ReturnType<typeof createGitHubIssue>>;
   try {
     issueData = await createGitHubIssue(title, issueBody, REPORT_LABELS);
   } catch (error) {
+    await releaseQuota();
     logError('report', 'Failed to create GitHub issue', error);
     throw createError({ statusCode: 502, statusMessage: 'Failed to create GitHub issue' });
   }

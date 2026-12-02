@@ -26,6 +26,12 @@ vi.mock('~~/server/repo/docsReadiness.repo', () => ({
     findCorrectionContextBySlug = mockFindContext;
   },
 }));
+const mockClaimQuota = vi.fn();
+const mockReleaseQuota = vi.fn();
+vi.mock('~~/server/utils/quota', async (importActual) => ({
+  ...(await importActual<typeof import('~~/server/utils/quota')>()),
+  claimQuota: (...args: unknown[]) => mockClaimQuota(...args),
+}));
 vi.mock('~~/server/utils/db', () => ({ getCMDbPool: vi.fn(() => ({})) }));
 vi.mock('~~/server/utils/log', () => ({
   logError: (...args: unknown[]) => mockLogError(...args),
@@ -71,6 +77,7 @@ beforeEach(() => {
   mockFindContext.mockResolvedValue(context());
   mockCreateGitHubIssue.mockResolvedValue({ html_url: 'https://github.com/x/y/issues/9' });
   mockCreateInternalIssue.mockResolvedValue(undefined);
+  mockClaimQuota.mockResolvedValue(mockReleaseQuota);
 });
 
 describe('POST /api/report/docs-url-correction', () => {
@@ -185,5 +192,33 @@ describe('POST /api/report/docs-url-correction', () => {
 
   it('returns the public issue URL', async () => {
     await expect(handler(eventFor())).resolves.toBe('https://github.com/x/y/issues/9');
+  });
+
+  it('claims the report quota for this user and project before opening an issue', async () => {
+    await handler(eventFor());
+
+    const [, policy, targets] = mockClaimQuota.mock.calls[0]!;
+    expect(policy).toMatchObject({ name: 'report-issue' });
+    expect(targets).toEqual([
+      'docs-url-correction:kubernetes:user:auth0|jdoe',
+      expect.stringMatching(/^docs-url-correction:kubernetes:url:[0-9a-f]{32}$/),
+    ]);
+    expect(mockClaimQuota.mock.invocationCallOrder[0]).toBeLessThan(
+      mockCreateGitHubIssue.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('opens no issue when the quota refuses the request', async () => {
+    mockClaimQuota.mockRejectedValue({ statusCode: 429 });
+
+    await expectStatus(handler(eventFor()), 429);
+    expect(mockCreateGitHubIssue).not.toHaveBeenCalled();
+  });
+
+  it('gives the quota back when the public issue fails', async () => {
+    mockCreateGitHubIssue.mockRejectedValue(new Error('boom'));
+
+    await expectStatus(handler(eventFor()), 502);
+    expect(mockReleaseQuota).toHaveBeenCalledOnce();
   });
 });
