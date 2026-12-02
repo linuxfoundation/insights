@@ -97,8 +97,9 @@ git add submodules/crowd.dev
 pnpm install --lockfile-only
 ```
 
-Rebuilding an insights commit links the same CDP code. A commit that is no longer reachable from
-any branch of `linuxfoundation/crowd.dev` cannot be fetched, and the build fails.
+Rebuilding an insights commit links the same CDP code. The script also checks that the pin is an
+ancestor of `linuxfoundation/crowd.dev` `main`, because GitHub serves commits from forks through the
+upstream URL; a pin to a fork or an unmerged branch fails the build.
 
 ## 2. CDP Postgres
 

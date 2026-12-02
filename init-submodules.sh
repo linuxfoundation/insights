@@ -8,12 +8,18 @@ if [ "${1:-}" = "--https" ]; then
   REPO_URL="https://github.com/linuxfoundation/crowd.dev.git"
 fi
 
+cd "$(git rev-parse --show-toplevel)"
+
 PIN=$(git ls-files --stage -- submodules/crowd.dev | awk '$1 == "160000" { print $2 }')
 if [ -z "$PIN" ]; then
   echo "submodules/crowd.dev has no pinned commit in the index" >&2
   exit 1
 fi
 echo "crowd.dev pin: $PIN"
+COMMITTED=$(git rev-parse -q --verify HEAD:submodules/crowd.dev || true)
+if [ "$COMMITTED" != "$PIN" ]; then
+  echo "warning: staged pin $PIN differs from the committed pin ${COMMITTED:-none}" >&2
+fi
 
 rm -rf submodules/crowd.dev
 mkdir -p submodules/crowd.dev
@@ -52,6 +58,13 @@ git checkout -q --detach FETCH_HEAD
 HEAD_SHA=$(git rev-parse HEAD)
 if [ "$HEAD_SHA" != "$PIN" ]; then
   echo "crowd.dev checkout is $HEAD_SHA, expected pin $PIN" >&2
+  exit 1
+fi
+
+# GitHub serves commits from forks through this URL too, so require the pin to be on upstream main.
+git fetch -q --filter=tree:0 origin main
+if ! git merge-base --is-ancestor "$PIN" FETCH_HEAD; then
+  echo "crowd.dev pin $PIN is not on linuxfoundation/crowd.dev main" >&2
   exit 1
 fi
 echo "crowd.dev checked out at $HEAD_SHA"
