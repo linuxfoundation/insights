@@ -16,7 +16,7 @@ import {
 } from '../types/rate-limiter';
 
 // Cloudflare overwrites CF-Connecting-IP; the ingress replaces X-Forwarded-For with its own peer.
-function getClientIp(event: H3Event): string {
+export function getClientIp(event: H3Event): string {
   const cfConnectingIp = getHeaders(event)['cf-connecting-ip']?.trim();
   if (cfConnectingIp && isIP(cfConnectingIp)) {
     return cfConnectingIp;

@@ -6,7 +6,11 @@ import { get as httpGet, type IncomingMessage } from 'node:http';
 import { get as httpsGet } from 'node:https';
 import { isIP } from 'node:net';
 
-import { BlockedAddressError, isPublicAddress, publicOnlyLookup } from '../utils/public-address';
+import type { H3Event } from 'h3';
+
+import { isAllowedImageUrl } from '../utils/image-proxy-hosts';
+import { isPublicAddress, publicOnlyLookup } from '../utils/public-address';
+import { getClientIp } from '../utils/rate-limiter';
 
 const MAX_REDIRECTS = 3;
 // Some image hosts (e.g. upload.wikimedia.org) answer 403 to requests without a User-Agent.
@@ -15,9 +19,12 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 8000;
 const MAX_CONCURRENT_FETCHES = 16;
 const MAX_QUEUED_FETCHES = 32;
+// Running plus queued fetches one client may hold, so a single client cannot fill the pool.
+const MAX_FETCHES_PER_CLIENT = 4;
 
 let activeFetches = 0;
 const waiting: Array<() => void> = [];
+const fetchesByClient = new Map<string, number>();
 
 async function acquireSlot(): Promise<boolean> {
   if (activeFetches < MAX_CONCURRENT_FETCHES) {
@@ -36,15 +43,33 @@ function releaseSlot() {
   else activeFetches--;
 }
 
-const hostNotAllowed = () => createError({ statusCode: 400, statusMessage: 'Host not allowed' });
+// In-process calls (OG image logos) have no socket address and are paced by the /_og rate rule.
+function clientKey(event: H3Event): string | null {
+  const ip = getClientIp(event);
+  return ip === 'unknown' ? null : ip;
+}
+
+function releaseClient(client: string | null) {
+  if (!client) return;
+  const left = (fetchesByClient.get(client) ?? 1) - 1;
+  if (left > 0) fetchesByClient.set(client, left);
+  else fetchesByClient.delete(client);
+}
+
+const tooBusy = (event: H3Event) => {
+  setHeader(event, 'Retry-After', 1);
+  return createError({ statusCode: 503, statusMessage: 'Too many image requests' });
+};
+
+// Every upstream outcome other than a served image gets this, so callers learn nothing about remote hosts.
+const upstreamFailed = () =>
+  createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
 
 // IP literals skip DNS lookup, so check them here; names are checked on resolve in publicOnlyLookup.
-function assertFetchable(target: URL) {
-  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-    throw createError({ statusCode: 400, statusMessage: 'Unsupported protocol' });
-  }
+function isFetchable(target: URL): boolean {
+  if (!isAllowedImageUrl(target)) return false;
   const host = target.hostname.replace(/^\[|\]$/g, '');
-  if (!host || (isIP(host) && !isPublicAddress(host))) throw hostNotAllowed();
+  return !isIP(host) || isPublicAddress(host);
 }
 
 function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
@@ -52,28 +77,22 @@ function get(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
   return new Promise((resolve, reject) => {
     // agent: false skips the shared keep-alive pool, so every connection goes through the lookup.
     const options = { signal, lookup: publicOnlyLookup, agent: false, headers: REQUEST_HEADERS };
-    send(target, options, resolve).on('error', (err) =>
-      reject(err instanceof BlockedAddressError ? hostNotAllowed() : err),
-    );
+    send(target, options, resolve).on('error', reject);
   });
 }
 
 // Follows redirects by hand so every hop goes through the same checks as the first request.
 async function fetchPublic(target: URL, signal: AbortSignal): Promise<IncomingMessage> {
   for (let hop = 0; ; hop++) {
-    assertFetchable(target);
+    if (!isFetchable(target)) throw new Error('Redirect target not allowed');
     const res = await get(target, signal);
     const location = res.headers.location;
     if (!res.statusCode || res.statusCode < 300 || res.statusCode >= 400 || !location) return res;
     res.destroy();
-    if (hop >= MAX_REDIRECTS) {
-      throw createError({ statusCode: 502, statusMessage: 'Too many redirects' });
-    }
+    if (hop >= MAX_REDIRECTS) throw new Error('Too many redirects');
     target = new URL(location, target);
   }
 }
-
-const tooLarge = () => createError({ statusCode: 413, statusMessage: 'Image too large' });
 
 async function readLimited(body: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
@@ -82,7 +101,7 @@ async function readLimited(body: IncomingMessage): Promise<Buffer> {
     total += chunk.byteLength;
     if (total > MAX_BYTES) {
       body.destroy();
-      throw tooLarge();
+      throw new Error('Image too large');
     }
     chunks.push(chunk);
   }
@@ -102,11 +121,21 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: 'Invalid url' });
   }
 
-  assertFetchable(parsed);
+  // Decided from the url text alone, so it reveals nothing about the network.
+  if (!isFetchable(parsed)) {
+    throw createError({ statusCode: 400, statusMessage: 'Url not allowed' });
+  }
+
+  const client = clientKey(event);
+  if (client) {
+    const held = fetchesByClient.get(client) ?? 0;
+    if (held >= MAX_FETCHES_PER_CLIENT) throw tooBusy(event);
+    fetchesByClient.set(client, held + 1);
+  }
 
   if (!(await acquireSlot())) {
-    setHeader(event, 'Retry-After', 1);
-    throw createError({ statusCode: 503, statusMessage: 'Too many image requests' });
+    releaseClient(client);
+    throw tooBusy(event);
   }
 
   const controller = new AbortController();
@@ -116,16 +145,14 @@ export default defineEventHandler(async (event) => {
     const upstream = await fetchPublic(parsed, controller.signal);
 
     if (!upstream.statusCode || upstream.statusCode < 200 || upstream.statusCode >= 300) {
-      throw createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
+      throw new Error(`Upstream status ${upstream.statusCode}`);
     }
 
     const contentType = upstream.headers['content-type'] || '';
-    if (!contentType.startsWith('image/')) {
-      throw createError({ statusCode: 415, statusMessage: 'Not an image' });
-    }
+    if (!contentType.startsWith('image/')) throw new Error('Not an image');
 
     if (Number(upstream.headers['content-length']) > MAX_BYTES) {
-      throw tooLarge();
+      throw new Error('Image too large');
     }
 
     const buffer = await readLimited(upstream);
@@ -137,13 +164,13 @@ export default defineEventHandler(async (event) => {
     setHeader(event, 'Content-Disposition', 'attachment');
     setHeader(event, 'Content-Security-Policy', "default-src 'none'; sandbox");
     return buffer;
-  } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'statusCode' in err) throw err;
-    throw createError({ statusCode: 502, statusMessage: 'Upstream fetch failed' });
+  } catch {
+    throw upstreamFailed();
   } finally {
     clearTimeout(timeout);
     // Drops any unread upstream body (rejected responses); a no-op once the body is fully read.
     controller.abort();
     releaseSlot();
+    releaseClient(client);
   }
 });
