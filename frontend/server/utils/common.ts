@@ -73,3 +73,9 @@ export function getWidgetScope(query: Record<string, unknown>): WidgetScope {
 
   return project ? { project } : { collectionSlug: collectionSlug! };
 }
+
+// 4xx errors (not found, bad input, per-client limits) reach the caller instead of becoming a 500.
+export function isClientError(error: unknown): boolean {
+  const status = (error as { statusCode?: unknown } | null)?.statusCode;
+  return typeof status === 'number' && status >= 400 && status < 500;
+}

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { HealthBreakdownResults } from '~~/types/overview/responses.types';
 
 const querySchema = z.object({
@@ -88,7 +89,7 @@ export default defineEventHandler(async (event): Promise<HealthBreakdownResults>
     }
     return res.data[0];
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching health score breakdown:', error);

@@ -1,5 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { COPILOT_PIPES } from '../pipe-guard';
+
 export const pipePrompt = (
   date: string,
   projectName: string,
@@ -25,6 +27,8 @@ Segment ID: ${segmentId || 'not specified'}
 
 # AVAILABLE TOOLS
 ${tools.join(', ')}
+
+Only these pipes can be executed: ${COPILOT_PIPES.join(', ')}. Only filter inputs such as startDate, endDate, repos, platform, granularity and activity types are passed; the server sets project.
 
 # YOUR TASK
 

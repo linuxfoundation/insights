@@ -1,23 +1,32 @@
 #!/bin/bash
+set -euo pipefail
 
 # Usage: ./init-submodules.sh [--https]
-REPO_URL="git@github.com:CrowdDotDev/crowd.dev.git"
-if [ "$1" = "--https" ]; then
-  REPO_URL="https://github.com/CrowdDotDev/crowd.dev.git"
+# Checks out exactly the crowd.dev commit recorded in this repo's submodules/crowd.dev gitlink.
+REPO_URL="git@github.com:linuxfoundation/crowd.dev.git"
+if [ "${1:-}" = "--https" ]; then
+  REPO_URL="https://github.com/linuxfoundation/crowd.dev.git"
 fi
 
-# clean start on reinitializing the submodule
-git submodule deinit -f submodules/crowd.dev
-git rm -f submodules/crowd.dev
-rm -rf .git/modules/submodules/crowd.dev
-rm -rf submodules/crowd.dev
-sed -i '/crowd\.dev/,+2d' .gitmodules
+cd "$(git rev-parse --show-toplevel)"
 
-# create the submodule directory and add the submodule
-mkdir -p submodules
-git submodule add -b main "$REPO_URL" submodules/crowd.dev
-git add .gitmodules submodules/crowd.dev
-cd submodules/crowd.dev || exit 1
+PIN=$(git ls-files --stage -- submodules/crowd.dev | awk '$1 == "160000" { print $2 }')
+if [ -z "$PIN" ]; then
+  echo "submodules/crowd.dev has no pinned commit in the index" >&2
+  exit 1
+fi
+echo "crowd.dev pin: $PIN"
+COMMITTED=$(git rev-parse -q --verify HEAD:submodules/crowd.dev || true)
+if [ "$COMMITTED" != "$PIN" ]; then
+  echo "warning: staged pin $PIN differs from the committed pin ${COMMITTED:-none}" >&2
+fi
+
+rm -rf submodules/crowd.dev
+mkdir -p submodules/crowd.dev
+cd submodules/crowd.dev
+
+git init -q
+git remote add origin "$REPO_URL"
 
 # enable sparse checkout and specify the folders
 git sparse-checkout init --no-cone
@@ -42,3 +51,20 @@ git sparse-checkout set \
   /services/libs/redis \
   /services/libs/test-kit \
   /services/archetypes
+
+git fetch -q --depth 1 origin "$PIN"
+git checkout -q --detach FETCH_HEAD
+
+HEAD_SHA=$(git rev-parse HEAD)
+if [ "$HEAD_SHA" != "$PIN" ]; then
+  echo "crowd.dev checkout is $HEAD_SHA, expected pin $PIN" >&2
+  exit 1
+fi
+
+# GitHub serves commits from forks through this URL too, so require the pin to be on upstream main.
+git fetch -q --filter=tree:0 origin main
+if ! git merge-base --is-ancestor "$PIN" FETCH_HEAD; then
+  echo "crowd.dev pin $PIN is not on linuxfoundation/crowd.dev main" >&2
+  exit 1
+fi
+echo "crowd.dev checked out at $HEAD_SHA"

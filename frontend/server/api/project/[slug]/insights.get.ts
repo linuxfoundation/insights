@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import { useApiTrackEvent } from '~~/server/utils/plausible';
 import type { ProjectInsightsTinybird } from '~~/types/project';
 
@@ -55,7 +56,7 @@ export default defineEventHandler(async (event) => {
         ) ?? [],
     };
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching project insights:', error);

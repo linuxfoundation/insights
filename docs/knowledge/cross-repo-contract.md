@@ -18,7 +18,7 @@ sources:
 
 # Cross-repo contract: insights and crowd.dev
 
-LFX Insights depends on the Community Data Platform (CDP, `CrowdDotDev/crowd.dev`) across four
+LFX Insights depends on the Community Data Platform (CDP, `linuxfoundation/crowd.dev`) across four
 surfaces. None of them is a versioned API. This page records what the two repositories actually
 share, so a change on either side can be made deliberately rather than discovered in production.
 
@@ -34,12 +34,11 @@ and the deploy workflows, and because breakage lands here first.
 
 ## 1. Shared library code
 
-`submodules/crowd.dev` is a git submodule of `CrowdDotDev/crowd.dev`. Its libraries are linked
-into the pnpm workspace by `pnpm-workspace.yaml` as `@crowd/*` packages.
+`submodules/crowd.dev` is a git submodule of `linuxfoundation/crowd.dev`. Its libraries are
+linked into the pnpm workspace by `pnpm-workspace.yaml` as `@crowd/*` packages.
 
-CDP is published under two GitHub names, `CrowdDotDev/crowd.dev` and
-`linuxfoundation/crowd.dev`. They are the same codebase and track the same `main`; the submodule
-points at the first, while day-to-day development pushes to the second.
+`CrowdDotDev/crowd.dev` is an older name that GitHub redirects to `linuxfoundation/crowd.dev`.
+The submodule and `init-submodules.sh` use the canonical name, so the redirect is not trusted.
 
 The checkout is **sparse**. `init-submodules.sh` fetches `services/archetypes`,
 `services/base.tsconfig.json`, and eighteen libraries: `audit-logs`, `common`,
@@ -80,25 +79,27 @@ the table above.
 
 ### Pin behaviour
 
-The repository records a fixed submodule commit, but **the deploy path does not use it**.
-`init-submodules.sh` deinits the submodule, removes its entry from `.gitmodules`, and re-adds it
-with `git submodule add -b main`, which resolves `main` to its current tip.
+The repository records a fixed submodule commit, and every build uses it. `init-submodules.sh`
+reads the gitlink for `submodules/crowd.dev` from the index, fetches exactly that commit from
+`linuxfoundation/crowd.dev`, and fails if the checkout is any other commit. It prints the pinned
+sha, so a deploy log shows which CDP commit an image was built from.
 `.github/workflows/production-deploy.yaml`, `staging-deploy.yaml` and the worker jobs of
 `public-api-deploy.yaml` run that script.
 
-The worker Dockerfiles install with `--frozen-lockfile`, so a CDP change to any `package.json`
-in the sparse set fails the next worker build until the lockfile is regenerated against the new
-tip. When regenerating, bump the recorded pin to that tip so the two stay in step.
+A CDP change reaches insights only through a pin bump, which is an insights commit and goes
+through review. The worker Dockerfiles install with `--frozen-lockfile`, so a bump that changes a
+`package.json` in the sparse set must regenerate the lockfile in the same commit. To bump:
 
-Two consequences:
+```sh
+git -C submodules/crowd.dev fetch --depth 1 origin <sha>
+git -C submodules/crowd.dev checkout --detach FETCH_HEAD
+git add submodules/crowd.dev
+pnpm install --lockfile-only
+```
 
-- A production build and a rebuild of the same insights commit can link different CDP code.
-- A merge to CDP `main` reaches insights production on the next deploy, with no insights commit
-  and no review on this side. Continuous Deploy redeploys the workers on every lockfile change,
-  so that next deploy can come from an unrelated dependency bump.
-
-Whether that is intended has not been decided. It is the single largest unguarded path between
-the two repositories.
+Rebuilding an insights commit links the same CDP code. The script also checks that the pin is an
+ancestor of `linuxfoundation/crowd.dev` `main`, because GitHub serves commits from forks through the
+upstream URL; a pin to a fork or an unmerged branch fails the build.
 
 ## 2. CDP Postgres
 
@@ -234,6 +235,13 @@ Payloads are encrypted, and the two sides must agree on the format. Insights wor
 not: `frontend/server/utils/temporal.ts` contains its own `EncryptionCodec` implementation, which
 must stay wire-compatible with CDP's, including the `encryption-key-id` metadata key and the
 encryption keys themselves. A change to CDP's codec will not show up as a diff on this side.
+
+Neither side sends plaintext payloads outside local development. The workers refuse to start
+without `INSIGHTS_TEMPORAL_ENCRYPTION_KEY_ID` and `INSIGHTS_TEMPORAL_ENCRYPTION_KEY`. The Nuxt
+server refuses to create a Temporal client without `NUXT_TEMPORAL_ENCRYPTION_KEY`, or when a key
+is not a valid AES-GCM key, so the endpoints that start workflows return 500 and start nothing.
+`nuxt dev` is the exception: it sends plaintext unless a key is set. The key id defaults to
+`local`, so set `NUXT_TEMPORAL_ENCRYPTION_KEY_ID` to the id the workers use.
 
 Both codecs encrypt with the current key and also decrypt with previous keys, given as a JSON object
 of key id to key: `NUXT_TEMPORAL_ENCRYPTION_KEYS_PREVIOUS` on the Nuxt server and

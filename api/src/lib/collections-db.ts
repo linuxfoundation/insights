@@ -60,6 +60,23 @@ const sortExpressions: Record<CollectionSortField, string> = {
   starred: 'c.starred',
 };
 
+// The page query sorts counts from one grouped pass, which gives the same values as the columns.
+const pageCounts: Partial<Record<CollectionSortField, string>> = {
+  projectCount: `(
+    SELECT cip."collectionId", COUNT(*)::int AS n
+    FROM "collectionsInsightsProjects" cip
+    JOIN "insightsProjects" ip ON ip.id = cip."insightsProjectId" AND ip.enabled = true
+    WHERE cip."deletedAt" IS NULL
+    GROUP BY cip."collectionId"
+  )`,
+  likeCount: `(
+    SELECT cl."collectionId", COUNT(*)::int AS n
+    FROM "collectionLikes" cl
+    WHERE cl."deletedAt" IS NULL
+    GROUP BY cl."collectionId"
+  )`,
+};
+
 export interface CollectionFilter {
   search?: string;
   categoryIds?: string[];
@@ -92,15 +109,20 @@ function filterClause({ search, categoryIds, type }: CollectionFilter, params: u
 }
 
 // `starred` follows Nuxt: starred first, then by name, whatever the direction.
-function orderClause({ field, direction }: CollectionQuery['sort']) {
+function orderClause(
+  { field, direction }: CollectionQuery['sort'],
+  expression = sortExpressions[field],
+) {
   const order =
     field === 'starred'
       ? 'c.starred DESC, c.name ASC'
-      : `${sortExpressions[field]} ${direction === 'desc' ? 'DESC' : 'ASC'}`;
+      : `${expression} ${direction === 'desc' ? 'DESC' : 'ASC'}`;
   // The id breaks ties, so offset pages stay stable.
   return `${order}, c.id ASC`;
 }
 
+// The page's ids are picked first, so the per-row aggregates run for the returned rows only,
+// however deep the offset.
 export async function listCollections(
   request: RequestLog,
   query: CollectionQuery,
@@ -108,14 +130,21 @@ export async function listCollections(
   const params: unknown[] = [];
   const where = filterClause(query, params);
   params.push(query.limit, query.offset);
+  const counts = pageCounts[query.sort.field];
+  const order = orderClause(query.sort);
   return queryCm<CollectionRow>(
     request,
     `SELECT ${collectionColumns}
-     FROM collections c
+     FROM (
+       SELECT c.id FROM collections c
+       ${counts ? `LEFT JOIN ${counts} counts ON counts."collectionId" = c.id` : ''}
+       WHERE ${where}
+       ORDER BY ${counts ? orderClause(query.sort, 'COALESCE(counts.n, 0)') : order}
+       LIMIT $${params.length - 1} OFFSET $${params.length}
+     ) page
+     JOIN collections c ON c.id = page.id
      LEFT JOIN "insightsSsoUsers" u ON u.id = c."ssoUserId"
-     WHERE ${where}
-     ORDER BY ${orderClause(query.sort)}
-     LIMIT $${params.length - 1} OFFSET $${params.length}`,
+     ORDER BY ${order}`,
     params,
     'listCollections',
   );

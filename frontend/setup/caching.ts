@@ -103,6 +103,8 @@ export default {
           '/api/health': { cache: false },
           // Anonymous callers choose both the image and the cache key; browsers cache it instead.
           '/api/image-proxy': { cache: false },
+          // Badge handlers cache by validated project and repos, so junk query params add no entries.
+          '/api/badge/**': { cache: false, headers: { 'cache-control': 'public, max-age=3600' } },
           '/api/events': { cache: false },
           '/api/chat/**': { cache: false },
           '/api/health/live': { cache: false },
@@ -131,7 +133,6 @@ export default {
           '/api/ossindex': { cache: { maxAge: longCache, base: 'redis' } },
           '/leaderboard': { cache: { maxAge: longCache, base: 'redis' } },
           '/leaderboard/**': { cache: { maxAge: longCache, base: 'redis' } },
-          '/project/**': { cache: false },
           '/collection/**': { cache: false },
           '/collection': { cache: false },
           // The API docs sit behind login, so a cached copy would leak them to anonymous visitors.

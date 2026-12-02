@@ -11,20 +11,24 @@ const mockCheckGuardrails = vi.fn();
 
 type Locked = { name: string; description: string | null; isPrivate: boolean };
 let locked: Locked;
+let snapshot: Locked | undefined;
+const order: string[] = [];
 
 vi.mock('~~/server/utils/cache', () => ({ invalidateRouteCache: vi.fn() }));
 
 vi.mock('~~/server/repo/communityCollection.repo', () => ({
   CommunityCollectionRepository: class {
     create = mockCreate;
+    findOwnedState = async () => snapshot ?? locked;
     // Mirrors repo.update: run the hook on the locked row, write only if it passes.
     update = async (
       id: string,
       ssoUserId: string,
       input: unknown,
-      beforeWrite?: (current: Locked) => Promise<void>,
+      beforeWrite?: (current: Locked) => void,
     ) => {
-      await beforeWrite?.(locked);
+      order.push('lock');
+      beforeWrite?.(locked);
       mockWrite(id, ssoUserId, input);
       return { id };
     };
@@ -38,7 +42,10 @@ vi.mock('~~/server/repo/insightsSsoUser.repo', () => ({
 }));
 
 vi.mock('~~/server/utils/guardrail', () => ({
-  checkGuardrails: (...args: unknown[]) => mockCheckGuardrails(...args),
+  checkGuardrails: (...args: unknown[]) => {
+    order.push('moderate');
+    return mockCheckGuardrails(...args);
+  },
 }));
 
 global.defineEventHandler = vi.fn((handler) => handler);
@@ -72,6 +79,8 @@ beforeEach(() => {
   mockCheckGuardrails.mockResolvedValue({ blocked: false });
   mockCreate.mockResolvedValue({ id: 'c1' });
   locked = privateRow;
+  snapshot = undefined;
+  order.length = 0;
 });
 
 describe('field types', () => {
@@ -148,23 +157,67 @@ describe('moderation decision', () => {
 
     await putHandler(event);
 
-    expect(mockCheckGuardrails).toHaveBeenCalledWith([
+    expect(mockCheckGuardrails).toHaveBeenCalledWith(event, [
       { field: 'name', value: 'Clean' },
       { field: 'description', value: 'Clean' },
     ]);
     expect(mockWrite).toHaveBeenCalled();
   });
 
-  it('uses the locked row, so a rename after a concurrent publish is checked', async () => {
+  it('moderates before taking the row lock', async () => {
     locked = publicRow;
     mockReadBody.mockResolvedValue({ name: 'Renamed' });
 
     await putHandler(event);
 
-    expect(mockCheckGuardrails).toHaveBeenCalledWith([
+    expect(order).toEqual(['moderate', 'lock']);
+    expect(mockCheckGuardrails).toHaveBeenCalledWith(event, [
       { field: 'name', value: 'Renamed' },
       { field: 'description', value: 'Clean' },
     ]);
+    expect(mockWrite).toHaveBeenCalled();
+  });
+
+  it.each([{}, { name: 'Clean' }, { name: ' Clean ', description: 'Clean', isPrivate: false }])(
+    'skips moderation when public text is unchanged: %j',
+    async (body) => {
+      locked = publicRow;
+      mockReadBody.mockResolvedValue(body);
+
+      await putHandler(event);
+
+      expect(mockCheckGuardrails).not.toHaveBeenCalled();
+      expect(mockWrite).toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a rename when the row was published after the unlocked read', async () => {
+    snapshot = privateRow;
+    locked = publicRow;
+    mockReadBody.mockResolvedValue({ name: 'Renamed' });
+
+    await expect(putHandler(event)).rejects.toMatchObject({ statusCode: 409 });
+    expect(mockCheckGuardrails).not.toHaveBeenCalled();
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('rejects publishing when the text changed after moderation', async () => {
+    snapshot = privateRow;
+    locked = { ...privateRow, description: 'Edited elsewhere' };
+    mockReadBody.mockResolvedValue({ isPrivate: false });
+
+    await expect(putHandler(event)).rejects.toMatchObject({ statusCode: 409 });
+    expect(mockWrite).not.toHaveBeenCalled();
+  });
+
+  it('allows the write when a concurrent update made the row private', async () => {
+    snapshot = publicRow;
+    locked = privateRow;
+    mockReadBody.mockResolvedValue({ name: 'Renamed' });
+
+    await putHandler(event);
+
+    expect(mockWrite).toHaveBeenCalled();
   });
 
   it('skips moderation for edits that stay private', async () => {

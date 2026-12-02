@@ -118,7 +118,8 @@ export class CommunityCollectionRepository {
     id: string,
     ssoUserId: string,
     input: UpdateCommunityCollectionInput,
-    beforeWrite?: (current: LockedCollectionState) => Promise<void>,
+    // Runs under the row lock; keep it synchronous so no network call holds the lock.
+    beforeWrite?: (current: LockedCollectionState) => void,
   ): Promise<CommunityCollection> {
     const client = await this.pool.connect();
 
@@ -134,16 +135,12 @@ export class CommunityCollectionRepository {
       const values: unknown[] = [];
       let paramIndex = 1;
 
-      // An unchanged name keeps its slug, so a suffixed collection's URL survives other edits.
+      // A rename keeps the slug: a released slug would still map to these members downstream.
       if (collectionData.name !== undefined && collectionData.name !== current.name) {
         await this.assertNameNotCurated(client, collectionData.name);
 
         fields.push(`name = $${paramIndex}`);
         values.push(collectionData.name);
-        paramIndex++;
-
-        fields.push(`slug = $${paramIndex}`);
-        values.push(await this.availableSlug(client, collectionData.name, id));
         paramIndex++;
       }
 
@@ -603,29 +600,28 @@ export class CommunityCollectionRepository {
     }
   }
 
-  // Suffixes a taken slug instead of failing, so the response doesn't depend on hidden collections.
-  private async availableSlug(
-    client: PoolClient,
-    name: string,
-    collectionId: string | null = null,
-  ): Promise<string> {
-    const slug = generateSlug(name);
-    const taken = await client.query(
-      `SELECT 1 FROM collections
-       WHERE slug = $1 AND "deletedAt" IS NULL AND id IS DISTINCT FROM $2::uuid
-       LIMIT 1`,
-      [slug, collectionId],
-    );
-    return taken.rows.length > 0 ? `${slug}-${randomBytes(3).toString('hex')}` : slug;
+  // Suffixes taken slugs, deleted rows included, since Tinybird keeps mapping a freed slug.
+  private async availableSlug(client: PoolClient, name: string): Promise<string> {
+    const base = generateSlug(name);
+    for (let slug = base; ; slug = `${base}-${randomBytes(3).toString('hex')}`) {
+      const taken = await client.query(`SELECT 1 FROM collections WHERE slug = $1 LIMIT 1`, [slug]);
+      if (taken.rows.length === 0) return slug;
+    }
+  }
+
+  // Unlocked read of the owner's row, so slow work can run before update() takes the lock.
+  async findOwnedState(id: string, ssoUserId: string): Promise<LockedCollectionState> {
+    return this.validateOwnership(this.pool, id, ssoUserId, false);
   }
 
   private async validateOwnership(
-    client: PoolClient,
+    client: PoolClient | Pool,
     collectionId: string,
     ssoUserId: string,
+    lock = true,
   ): Promise<LockedCollectionState> {
     const result = await client.query(
-      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR NO KEY UPDATE`,
+      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL${lock ? ' FOR NO KEY UPDATE' : ''}`,
       [collectionId],
     );
 

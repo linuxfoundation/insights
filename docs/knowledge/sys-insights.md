@@ -87,5 +87,5 @@ next push to `main` that changes the same service, or until Continuous Deploy is
 (`app` for the frontend).
 
 Both manual workflows and the worker jobs of Continuous Deploy run `init-submodules.sh`, so those
-builds resolve `submodules/crowd.dev` to CDP's current `main`; see the pin behaviour section of the
+builds use the CDP commit pinned at `submodules/crowd.dev`; see the pin behaviour section of the
 contract.

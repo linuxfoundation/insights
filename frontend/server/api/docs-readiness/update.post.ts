@@ -3,13 +3,13 @@
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { claimWorkflowTrigger } from '~~/server/utils/quota';
 import {
   getTemporalClient,
   DOCS_READINESS_TASK_QUEUE,
   PROCESS_PROJECT_DOCS_READINESS_WORKFLOW,
   type IProcessProjectDocsReadinessParams,
 } from '~~/server/utils/temporal';
-import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface DocsReadinessUpdateRequest {

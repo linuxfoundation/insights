@@ -1,5 +1,6 @@
 # Git
 .git
+submodules/crowd.dev/.git
 .gitignore
 .gitmodules
 .git-branches.toml

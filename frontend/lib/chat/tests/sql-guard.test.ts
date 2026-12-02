@@ -21,7 +21,7 @@ describe('buildScopedCopilotSql', () => {
       "SELECT type, count() AS c FROM activityRelations_data_copilot WHERE type = 'x' GROUP BY type LIMIT 100",
     );
     expect(out).toBe(
-      `SELECT * FROM (SELECT type, count() AS c FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter}) AS activityRelations_data_copilot WHERE type = 'x' GROUP BY type LIMIT 100) LIMIT ${COPILOT_SQL_ROW_LIMIT} SETTINGS max_execution_time = 30`,
+      `SELECT * FROM (SELECT type, count() AS c FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter}) AS activityRelations_data_copilot WHERE (type = 'x') GROUP BY type LIMIT 100) LIMIT ${COPILOT_SQL_ROW_LIMIT} SETTINGS max_execution_time = 30`,
     );
   });
 
@@ -30,7 +30,7 @@ describe('buildScopedCopilotSql', () => {
       'SELECT a.memberId FROM activityRelations_data_copilot a JOIN pull_requests_analyzed AS p ON p.id = a.sourceParentId',
     );
     expect(out).toContain(
-      `FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter}) a JOIN`,
+      `FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter}) AS a JOIN`,
     );
     expect(out).toContain(`JOIN (SELECT * FROM pull_requests_analyzed ${segmentFilter}) AS p ON`);
   });
@@ -42,9 +42,27 @@ describe('buildScopedCopilotSql', () => {
       'WHERE b.memberId IN (SELECT memberId FROM base) ORDER BY b.y, t.label';
     const out = scoped(sql);
     expect(out).toContain(
-      `FROM (SELECT * FROM issues_analyzed ${segmentFilter}) AS issues_analyzed`,
+      `WITH __cte_0 AS (SELECT memberId, EXTRACT(YEAR FROM timestamp) AS y FROM (SELECT * FROM issues_analyzed ${segmentFilter}) AS issues_analyzed)`,
     );
-    expect(out).toContain('LEFT JOIN activityTypes t');
+    expect(out).toContain('FROM __cte_0 AS b LEFT JOIN activityTypes AS t ON');
+    expect(out).toContain('IN (SELECT memberId FROM __cte_0 AS base)');
+  });
+
+  it('accepts the query shapes the copilot prompt asks for', () => {
+    const sql =
+      'WITH monthly AS (SELECT toStartOfMonth(openedAt) AS month, count(DISTINCT memberId) AS authors, ' +
+      'quantile(0.5)(mergedInSeconds) AS p50 FROM pull_requests_analyzed GROUP BY month), ' +
+      "'2024-01-01' AS since " +
+      'SELECT month, authors, lagInFrame(authors) OVER (ORDER BY month ASC ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS prev, ' +
+      "CASE WHEN authors > 10 THEN 'high' ELSE 'low' END AS band, arrayMap(x -> x * 2, [1, 2]) AS doubled, " +
+      'if(p50 IS NULL, 0, p50 / 3600) AS hours, toDate(month)::String AS label FROM monthly ' +
+      "WHERE month >= toDate(since) - INTERVAL 1 YEAR AND label NOT LIKE '%x%' AND authors BETWEEN 1 AND 100 " +
+      'ORDER BY month DESC NULLS LAST LIMIT 100;';
+    const out = scoped(sql);
+    expect(out).toContain('FROM __cte_0 AS monthly');
+    expect(out).toContain('toIntervalYear(1)');
+    expect(out).toContain('arrayMap(x -> (x * 2), [1, 2])');
+    expect(out).toContain(`(SELECT * FROM pull_requests_analyzed ${segmentFilter})`);
   });
 
   it('strips comments and accepts format() and IN lists', () => {
@@ -53,6 +71,7 @@ describe('buildScopedCopilotSql', () => {
         "FROM activityRelations_data_copilot /* scoped */ WHERE type IN ('a', 'b') AND platform NOT IN ('x') GROUP BY label",
     );
     expect(out).not.toContain('--');
+    expect(out).not.toContain('scoped */');
     expect(out).toContain(`FROM (SELECT * FROM activityRelations_data_copilot ${segmentFilter})`);
   });
 
@@ -80,18 +99,16 @@ describe('buildScopedCopilotSql', () => {
     expect(() => scoped("SELECT count() FROM activityTypes WHERE label = 'Zürich'")).not.toThrow();
   });
 
-  it('accepts USING lists, WITH FILL ranges and the in() function form', () => {
+  it('accepts USING lists and WITH FILL ranges', () => {
     const using = scoped(
       'SELECT count() FROM issues_analyzed a JOIN pull_requests_analyzed p USING id, segmentId',
     );
     expect(using.match(/__scope.segmentId = /g)).toHaveLength(2);
+    expect(using).toContain('USING (id, segmentId)');
     expect(() =>
       scoped(
         "SELECT toDate(openedAt) AS d, count() AS c FROM issues_analyzed GROUP BY d ORDER BY d WITH FILL FROM toDate('2024-01-01') TO today()",
       ),
-    ).not.toThrow();
-    expect(() =>
-      scoped("SELECT count() FROM issues_analyzed WHERE in(state, ('open', 'closed'))"),
     ).not.toThrow();
   });
 
@@ -103,8 +120,76 @@ describe('buildScopedCopilotSql', () => {
     ).not.toThrow();
   });
 
+  it('accepts function forms of reserved words offered in the prompt', () => {
+    const out = scoped(
+      "SELECT any(platform) AS p, left(channel, 3) AS l FROM issues_analyzed WHERE like(channel, '%k8s%') AND ilike(platform, 'git%')",
+    );
+    expect(out).toContain("like(channel, '%k8s%')");
+    expect(out).toContain("ilike(platform, 'git%')");
+  });
+
+  it('accepts GROUP BY ALL, ORDER BY ALL and typed date literals', () => {
+    const out = scoped(
+      "SELECT platform, count() AS c FROM issues_analyzed WHERE openedAt >= DATE '2024-01-01' AND closedAt < TIMESTAMP '2025-01-01 00:00:00' GROUP BY ALL ORDER BY ALL DESC",
+    );
+    expect(out).toContain("(openedAt >= toDate('2024-01-01'))");
+    expect(out).toContain("toDateTime('2025-01-01 00:00:00')");
+    expect(out).toContain('GROUP BY ALL ORDER BY ALL DESC');
+  });
+
+  it('renames CTEs so a CTE named after a real table never reads that table', () => {
+    const out = scoped('WITH members_sorted AS (SELECT 1 AS x) SELECT x FROM members_sorted');
+    expect(out).toContain('FROM __cte_0 AS members_sorted');
+    expect(out).not.toMatch(/FROM members_sorted/);
+  });
+
+  it('sends only the parsed query, never the original text', () => {
+    const out = scoped('SELECT  count( )  FROM   issues_analyzed /* x */ WHERE id=1 --tail');
+    expect(out).toBe(
+      `SELECT * FROM (SELECT count() FROM (SELECT * FROM issues_analyzed ${segmentFilter}) AS issues_analyzed WHERE (id = 1)) LIMIT ${COPILOT_SQL_ROW_LIMIT} SETTINGS max_execution_time = 30`,
+    );
+  });
+
   it.each([
     ['a table outside the allow-list', 'SELECT * FROM members_sorted'],
+    ...[
+      'WHERE',
+      'USING',
+      'PREWHERE',
+      'GROUP',
+      'ORDER',
+      'LIMIT',
+      'ON',
+      'JOIN',
+      'ARRAY',
+      'FINAL',
+    ].map((kw) => [
+      `a CTE named ${kw} before a comma join`,
+      `WITH ${kw} AS (SELECT 1) SELECT * FROM ${kw}, members_sorted LIMIT 1`,
+    ]),
+    ['a comma join after a CTE', 'WITH x AS (SELECT 1) SELECT * FROM x, members_sorted'],
+    ['a comma join after a scoped table', 'SELECT * FROM issues_analyzed AS i, issues_analyzed'],
+    ['a qualified name with spaces around the dot', 'SELECT * FROM system . tables'],
+    [
+      'a FROM-first query inside EXTRACT',
+      'SELECT EXTRACT(YEAR FROM (FROM members_sorted SELECT max(joinedAt)))',
+    ],
+    ['a FROM-first query inside trim', "SELECT trim(BOTH ' ' FROM (FROM members_sorted SELECT 1))"],
+    ['a FROM-first main query', 'FROM members_sorted SELECT *'],
+    ['an internal function', 'SELECT __getScalar(1) FROM activityTypes'],
+    ['the in() function form', "SELECT count() FROM issues_analyzed WHERE in(state, ('open'))"],
+    [
+      'a WITH alias named after an allowed table',
+      'WITH pull_requests_analyzed AS activityTypes SELECT count() FROM activityTypes',
+    ],
+    [
+      'a WITH alias named after a CTE',
+      'WITH base AS (SELECT 1 AS x), 2 AS base SELECT * FROM base',
+    ],
+    [
+      'a keyword-named table alias',
+      'SELECT * FROM issues_analyzed AS using JOIN activityTypes ON 1',
+    ],
     [
       'a joined table outside the allow-list',
       'SELECT * FROM issues_analyzed i JOIN memberIdentities m ON m.memberId = i.id',
@@ -279,6 +364,11 @@ describe('buildScopedCopilotSql', () => {
     ['a FORMAT clause', 'SELECT * FROM activityTypes FORMAT CSV'],
   ])('rejects %s', (_label, sql) => {
     expect(() => scoped(sql)).toThrow(/Query rejected/);
+  });
+
+  it('rejects deeply chained ternaries as a rejection, not a stack overflow', () => {
+    const chain = `${'1 ? '.repeat(5000)}1${' : 1'.repeat(5000)}`;
+    expect(() => scoped(`SELECT ${chain} FROM activityTypes`)).toThrow(/Query rejected/);
   });
 
   it('rejects any query when the project segment is unknown', () => {

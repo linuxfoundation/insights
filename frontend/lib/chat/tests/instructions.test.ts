@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: MIT
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { executePipeInstructions } from '../instructions';
+import {
+  executePipeInstructions,
+  MAX_FORMULA_DEPENDENCIES,
+  MAX_PLAN_OUTPUT_COLUMNS,
+} from '../instructions';
+import { COPILOT_PIPE_ROW_LIMIT } from '../pipe-guard';
 import type { PipeInstructions } from '../types';
 
 const mockOfetch = vi.fn();
@@ -12,14 +17,14 @@ vi.mock('ofetch', () => ({
 }));
 
 const rowsByPipe: Record<string, Record<string, unknown>[]> = {
-  current: [{ count: 150, startDate: '2025-01-06' }],
-  previous: [{ count: 100, startDate: '2024-12-30' }],
+  active_contributors: [{ count: 150, startDate: '2025-01-06' }],
+  active_organizations: [{ count: 100, startDate: '2024-12-30' }],
 };
 
 const formulaInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Count', pipeId: 'p1', sourceColumn: 'count' },
@@ -37,8 +42,8 @@ const formulaInstructions = (formula: string): PipeInstructions => ({
 
 const dateJoinInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Date', pipeId: 'p1', sourceColumn: 'startDate' },
@@ -55,7 +60,7 @@ const dateJoinInstructions = (formula: string): PipeInstructions => ({
 });
 
 const resultFor = async (formula: string, build = formulaInstructions) => {
-  const rows = await executePipeInstructions(build(formula));
+  const rows = await executePipeInstructions(build(formula), { project: 'kubernetes' });
   return rows[0]?.Result;
 };
 
@@ -103,5 +108,73 @@ describe('executePipeInstructions formula columns', () => {
   it('applies the same rules on the date-aligned join path', async () => {
     expect(await resultFor('b * 2', dateJoinInstructions)).toBe(300);
     expect(await resultFor('b.toString()', dateJoinInstructions)).toBeNull();
+  });
+});
+
+describe('executePipeInstructions bounds', () => {
+  const pipes = [
+    'active_contributors',
+    'active_organizations',
+    'active_days',
+    'activities_count',
+    'contributor_retention',
+  ];
+
+  it.each([
+    ['too many pipes', pipes.length + 1, 1, 1],
+    ['too many output columns', 2, MAX_PLAN_OUTPUT_COLUMNS + 1, 1],
+    ['too many dependencies', 2, 1, MAX_FORMULA_DEPENDENCIES + 1],
+  ])('rejects a plan with %s before any request', async (_label, pipeCount, columns, deps) => {
+    const instructions: PipeInstructions = {
+      pipes: Array.from({ length: pipeCount }, (_, i) => ({
+        id: `p${i}`,
+        name: pipes[i % pipes.length]!,
+        inputs: {},
+      })),
+      output: Array.from({ length: columns }, (_, i) => ({
+        type: 'formula' as const,
+        name: `c${i}`,
+        formula: 'a',
+        dependencies: Array.from({ length: deps }, (_, d) => ({
+          variable: `v${d}`,
+          pipeId: 'p1',
+          sourceColumn: 'date',
+        })),
+      })),
+    };
+    await expect(executePipeInstructions(instructions, { project: 'kubernetes' })).rejects.toThrow(
+      /Pipe rejected/,
+    );
+    expect(mockOfetch).not.toHaveBeenCalled();
+  });
+
+  it('aligns a maximal plan with unparseable dates in linear time', async () => {
+    mockOfetch.mockImplementation(() =>
+      Promise.resolve({
+        data: Array.from({ length: 5000 }, (_, i) => ({ startDate: `not a date ${i}`, n: i })),
+      }),
+    );
+    const instructions: PipeInstructions = {
+      pipes: pipes.map((name, i) => ({ id: `p${i}`, name, inputs: {} })),
+      output: [
+        { type: 'direct', name: 'Date', pipeId: 'p0', sourceColumn: 'missingDate' },
+        ...Array.from({ length: MAX_PLAN_OUTPUT_COLUMNS - 1 }, (_, c) => ({
+          type: 'formula' as const,
+          name: `c${c}`,
+          formula: 'v0 + v1',
+          dependencies: Array.from({ length: MAX_FORMULA_DEPENDENCIES }, (_, d) => ({
+            variable: `v${d}`,
+            pipeId: `p${1 + (d % (pipes.length - 1))}`,
+            sourceColumn: 'startDate',
+          })),
+        })),
+      ],
+    };
+
+    const started = performance.now();
+    const rows = await executePipeInstructions(instructions, { project: 'kubernetes' });
+
+    expect(rows).toHaveLength(COPILOT_PIPE_ROW_LIMIT);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });

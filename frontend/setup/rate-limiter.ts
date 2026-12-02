@@ -64,6 +64,27 @@ const rateLimiterConfig: RateLimiterConfig = {
       maxRequests: 60,
       windowSeconds: 60, // one bucket per client however the url query varies
     },
+    {
+      route: '/api/badge/*',
+      methods: ['GET'],
+      // README badges arrive through shared proxies such as GitHub's camo, so the ceiling stays high
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_BADGE_MAX_REQUESTS || '600'),
+      windowSeconds: 60,
+    },
+    {
+      route: '/api/project/*/overview/*',
+      methods: ['GET'],
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_HEALTH_SCORE_MAX_REQUESTS || '300'),
+      windowSeconds: 60,
+      bucket: 'project-overview', // up to 13 Tinybird queries each; one budget across every slug
+    },
+    {
+      route: '/api/widget/*',
+      methods: ['GET'],
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_WIDGET_MAX_REQUESTS || '1000'),
+      windowSeconds: 60,
+      bucket: 'widget', // one budget across every widget path and slug
+    },
   ],
 
   // /24 subnet rate limit — catches coordinated bot attacks from multiple IPs in the same subnet
@@ -83,10 +104,6 @@ const rateLimiterConfig: RateLimiterConfig = {
       // Webhook deliveries only; reads like /api/community/list use the default limit.
       route: '/api/community/*',
       methods: ['POST'],
-    },
-    {
-      route: '/api/badge/*',
-      methods: ['GET'],
     },
   ],
 };

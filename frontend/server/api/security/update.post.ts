@@ -3,6 +3,7 @@
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
 
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { claimWorkflowTrigger } from '~~/server/utils/quota';
 import { isGithubRepoUrl } from '~~/server/utils/security-repo';
 import {
   getTemporalClient,
@@ -10,7 +11,6 @@ import {
   UPSERT_OSPS_BASELINE_WORKFLOW,
   type IUpsertOSPSBaselineSecurityInsightsParams,
 } from '~~/server/utils/temporal';
-import { claimWorkflowTrigger } from '~~/server/utils/workflow-trigger-quota';
 import type { ProjectTinybird } from '~~/types/project';
 
 interface SecurityUpdateRequest {

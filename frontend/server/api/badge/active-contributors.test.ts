@@ -68,4 +68,21 @@ describe('GET /api/badge/active-contributors', () => {
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
     expect(mockSendRedirect).not.toHaveBeenCalled();
   });
+
+  it('passes a sorted, deduplicated repository set to the pipe', async () => {
+    vi.mocked(global.getQuery).mockReturnValueOnce({ project: 'envoy', repos: 'b,a,b' });
+    mockFetchFromTinybird.mockResolvedValue({ data: [{ contributorCount: 3 }] });
+
+    await handler({} as H3Event);
+
+    expect(mockFetchFromTinybird.mock.calls[0]![1]).toMatchObject({ repos: ['a', 'b'] });
+  });
+
+  it('rejects an oversized repository list without querying Tinybird', async () => {
+    const repos = Array.from({ length: 21 }, (_, i) => `r${i}`).join(',');
+    vi.mocked(global.getQuery).mockReturnValueOnce({ project: 'envoy', repos });
+
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
+  });
 });

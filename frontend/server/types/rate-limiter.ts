@@ -30,6 +30,12 @@ export interface RateLimitRule {
    * Time window in seconds.
    */
   windowSeconds: number;
+
+  /**
+   * Shared per-client bucket name. When set, every path the rule matches counts against one
+   * budget per client instead of one budget per pathname.
+   */
+  bucket?: string;
 }
 
 /**

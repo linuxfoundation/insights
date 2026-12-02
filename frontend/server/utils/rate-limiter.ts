@@ -16,7 +16,7 @@ import {
 } from '../types/rate-limiter';
 
 // Cloudflare overwrites CF-Connecting-IP; the ingress replaces X-Forwarded-For with its own peer.
-function getClientIp(event: H3Event): string {
+export function getClientIp(event: H3Event): string {
   const cfConnectingIp = getHeaders(event)['cf-connecting-ip']?.trim();
   if (cfConnectingIp && isIP(cfConnectingIp)) {
     return cfConnectingIp;
@@ -64,6 +64,11 @@ function getHashedClientIp(event: H3Event, secret: string): string {
   const ip = getClientIp(event);
   const input = `${ip}:${secret}`;
   return createHash('sha256').update(input).digest('hex');
+}
+
+// Null when the request carries no client address (an in-process SSR fetch without forwarded headers).
+export function getClientKey(event: H3Event, secret: string): string | null {
+  return getClientIp(event) === 'unknown' ? null : getHashedClientIp(event, secret);
 }
 
 /**
@@ -304,6 +309,7 @@ export async function checkRateLimit(
     }
   }
 
-  // Per-IP check
-  return checkRateLimitInRedis(hashedIp, key, maxRequests, windowSeconds, redisClient);
+  // Per-IP check; a rule bucket pools every path it matches so new slugs or widgets add no budget
+  const clientKey = matchingRule?.bucket ? `${method}:bucket:${matchingRule.bucket}` : key;
+  return checkRateLimitInRedis(hashedIp, clientKey, maxRequests, windowSeconds, redisClient);
 }

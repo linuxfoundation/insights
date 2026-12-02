@@ -232,6 +232,11 @@ const { data: collection } = props.collectionSlug
     })
   : { data: ref(null as unknown as Collection) };
 
+// A private or missing collection gets no image rather than an empty card.
+if (props.collectionSlug && !collection.value) {
+  throw createError({ statusCode: 404, statusMessage: 'Collection not found' });
+}
+
 // Strip emojis and other problematic unicode characters that can crash resvg
 const stripEmojis = (text: string): string => {
   return text

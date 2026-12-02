@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { VulnerabilitiesSummary } from '~~/types/security/vulnerabilities.types';
 
 export default defineEventHandler(async (event): Promise<VulnerabilitiesSummary | Error> => {
@@ -30,7 +31,7 @@ export default defineEventHandler(async (event): Promise<VulnerabilitiesSummary 
       ? { ...summaryRes.data[0], openCount: openCountRes.data[0]?.count ?? 0 }
       : undefined;
   } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'statusCode' in err && err.statusCode === 404) throw err;
+    if (isClientError(err)) throw err;
     console.error('Error fetching vulnerabilities summary:', err);
     throw createError({ statusCode: 500, statusMessage: 'Internal server error' });
   }

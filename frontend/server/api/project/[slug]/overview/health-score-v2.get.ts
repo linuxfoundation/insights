@@ -3,6 +3,7 @@
 import { z } from 'zod';
 
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { HealthScoreV2Results } from '~~/types/overview/responses.types';
 import type { ProjectInsightsTinybird } from '~~/types/project';
 
@@ -91,7 +92,7 @@ export default defineEventHandler(async (event): Promise<HealthScoreV2Results> =
       healthMaxScore,
     };
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching health score v2:', error);

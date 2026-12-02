@@ -182,6 +182,7 @@ export interface PipeAgentInput {
 export interface DataCopilotQueryInput {
   currentQuestion: string; // The current user question
   segmentId?: string;
+  projectSlug: string;
   projectName?: string;
   pipe: string;
   parameters?: Record<string, unknown>;

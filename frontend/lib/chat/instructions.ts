@@ -5,6 +5,12 @@ import { ofetch } from 'ofetch';
 
 import { evaluateFormula } from './formula';
 import {
+  assertCopilotPipe,
+  CopilotPipeRejectedError,
+  type CopilotPipeScope,
+  fetchCopilotPipe,
+} from './pipe-guard';
+import {
   buildScopedCopilotSql,
   COPILOT_SQL_MAX_EXECUTION_SECONDS,
   COPILOT_SQL_ROW_LIMIT,
@@ -22,60 +28,55 @@ function computeFormulaColumn(
   return value;
 }
 
-// Function to execute a TinyBird pipe
-async function executeTinybirdPipe(
-  pipeName: string,
-  parameters: Record<string, any>,
-): Promise<any[]> {
-  const tinybirdBaseUrl =
-    process.env.NUXT_TINYBIRD_BASE_URL || 'https://api.us-west-2.aws.tinybird.co';
-  const tinybirdToken = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
+// Bounds on a model-written plan, so combining results stays linear in capped rows.
+export const MAX_PLAN_PIPES = 5;
+export const MAX_PLAN_OUTPUT_COLUMNS = 50;
+export const MAX_FORMULA_DEPENDENCIES = 10;
 
-  if (!tinybirdToken) {
-    throw new Error('Tinybird token is not defined');
+const assertPlanSize = (instructions: PipeInstructions) => {
+  const tooLarge =
+    instructions.pipes.length > MAX_PLAN_PIPES ||
+    instructions.output.length > MAX_PLAN_OUTPUT_COLUMNS ||
+    instructions.output.some(
+      (col) => col.type === 'formula' && col.dependencies.length > MAX_FORMULA_DEPENDENCIES,
+    );
+  if (tooLarge) {
+    throw new CopilotPipeRejectedError(
+      `Pipe rejected: plans may use at most ${MAX_PLAN_PIPES} pipes, ${MAX_PLAN_OUTPUT_COLUMNS} output columns and ${MAX_FORMULA_DEPENDENCIES} dependencies per formula`,
+    );
   }
+};
 
-  // Build query string from parameters
-  const params = new URLSearchParams(
-    Object.entries(parameters)
-      .filter(([_, value]) => value !== undefined && value !== null && value !== '')
-      .map(([key, value]) => [key, String(value)]),
-  ).toString();
-
-  const url = params
-    ? `${tinybirdBaseUrl}/v0/pipes/${pipeName}.json?${params}`
-    : `${tinybirdBaseUrl}/v0/pipes/${pipeName}.json`;
-
-  try {
-    const response = await ofetch(url, {
-      headers: {
-        Authorization: `Bearer ${tinybirdToken}`,
-      },
-    });
-
-    // TinyBird response format has data array
-    return response.data || [];
-  } catch (error) {
-    console.error(`Error executing TinyBird pipe ${pipeName}:`, error);
-    return [];
+// First row per weekday, so date alignment is one map lookup instead of a scan per row.
+const rowsByWeekday = (rows: any[], dateOf: (row: any) => unknown): Map<number, any> => {
+  const byDay = new Map<number, any>();
+  for (const row of rows) {
+    const day = new Date(dateOf(row) as any).getDay();
+    if (!Number.isNaN(day) && !byDay.has(day)) byDay.set(day, row);
   }
-}
+  return byDay;
+};
 
 // Function to execute pipe instructions and combine results
 export async function executePipeInstructions(
   instructions: PipeInstructions,
-  bucketId?: number | null,
+  scope: CopilotPipeScope,
 ): Promise<any[]> {
-  // Execute the pipes according to the instructions
+  // Reject the whole plan before any request if it names a pipe outside the allow-list.
+  for (const pipeInstruction of instructions.pipes) assertCopilotPipe(pipeInstruction.name);
+  assertPlanSize(instructions);
+
   const pipeResults: Record<string, any[]> = {};
 
-  // Execute each pipe with its inputs using TinyBird API
   for (const pipeInstruction of instructions.pipes) {
     try {
-      const inputs = bucketId ? { bucketId, ...pipeInstruction.inputs } : pipeInstruction.inputs;
-      const result = await executeTinybirdPipe(pipeInstruction.name, inputs);
-      pipeResults[pipeInstruction.id] = result;
+      pipeResults[pipeInstruction.id] = await fetchCopilotPipe(
+        pipeInstruction.name,
+        pipeInstruction.inputs,
+        scope,
+      );
     } catch (error) {
+      if (error instanceof CopilotPipeRejectedError) throw error;
       console.error(`Error executing pipe ${pipeInstruction.name}:`, error);
       pipeResults[pipeInstruction.id] = [];
     }
@@ -107,17 +108,27 @@ export async function executePipeInstructions(
     const primaryPipeId = instructions.output.find((col) => col.type === 'direct')?.pipeId;
     if (primaryPipeId) {
       const primaryData = pipeResults[primaryPipeId] || [];
+      const dateColumn = instructions.output.find(
+        (col) => col.type === 'direct' && col.sourceColumn.toLowerCase().includes('date'),
+      ) as { type: 'direct'; sourceColumn: string } | undefined;
+      const indexes = new Map<string, Map<number, any>>();
+      const indexFor = (pipeId: string, key: string, dateOf: (row: any) => unknown) => {
+        const cacheKey = `${pipeId}\u0000${key}`;
+        let index = indexes.get(cacheKey);
+        if (!index) {
+          index = rowsByWeekday(pipeResults[pipeId] || [], dateOf);
+          indexes.set(cacheKey, index);
+        }
+        return index;
+      };
 
       for (let i = 0; i < primaryData.length; i++) {
         const row: Record<string, any> = {};
         const primaryRow = primaryData[i];
 
         // Get the date from primary row for alignment
-        const dateColumn = instructions.output.find(
-          (col) => col.type === 'direct' && col.sourceColumn.toLowerCase().includes('date'),
-        ) as { type: 'direct'; sourceColumn: string } | undefined;
         const primaryDate = primaryRow[dateColumn?.sourceColumn || 'startDate'];
-        const primaryDateObj = new Date(primaryDate);
+        const primaryDay = new Date(primaryDate).getDay();
 
         for (const outputColumn of instructions.output) {
           if (outputColumn.type === 'direct') {
@@ -125,18 +136,15 @@ export async function executePipeInstructions(
             if (outputColumn.pipeId === primaryPipeId) {
               row[outputColumn.name] = primaryRow[outputColumn.sourceColumn];
             } else {
-              // For other pipes, find matching date
-              const otherPipeData = pipeResults[outputColumn.pipeId] || [];
-              const matchingRow = otherPipeData.find((otherRow) => {
-                const otherDate =
-                  otherRow[
-                    outputColumn.sourceColumn.toLowerCase().includes('date')
-                      ? outputColumn.sourceColumn
-                      : 'startDate'
-                  ];
-                const otherDateObj = new Date(otherDate);
-                return otherDateObj.getDay() === primaryDateObj.getDay(); // Match by day of week
-              });
+              // For other pipes, find the first row on the same day of week
+              const dateKey = outputColumn.sourceColumn.toLowerCase().includes('date')
+                ? outputColumn.sourceColumn
+                : 'startDate';
+              const matchingRow = indexFor(
+                outputColumn.pipeId,
+                `col:${dateKey}`,
+                (r) => r[dateKey],
+              ).get(primaryDay);
               row[outputColumn.name] = matchingRow ? matchingRow[outputColumn.sourceColumn] : null;
             }
           } else if (outputColumn.type === 'formula') {
@@ -149,14 +157,12 @@ export async function executePipeInstructions(
                 // Use primary row data
                 variables[dep.variable] = primaryRow[dep.sourceColumn];
               } else {
-                // Find matching date in other pipe
-                const otherPipeData = pipeResults[dep.pipeId] || [];
-                const matchingRow = otherPipeData.find((otherRow) => {
-                  const otherDate =
-                    otherRow['startDate'] || otherRow['date'] || Object.values(otherRow)[0];
-                  const otherDateObj = new Date(otherDate);
-                  return otherDateObj.getDay() === primaryDateObj.getDay(); // Match by day of week
-                });
+                // Find the first row on the same day of week in the other pipe
+                const matchingRow = indexFor(
+                  dep.pipeId,
+                  'dep',
+                  (r) => r['startDate'] || r['date'] || Object.values(r)[0],
+                ).get(primaryDay);
                 variables[dep.variable] = matchingRow ? matchingRow[dep.sourceColumn] : null;
               }
             }

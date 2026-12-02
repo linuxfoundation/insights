@@ -85,7 +85,11 @@ const openTooltip = async (option: Record<string, unknown>) => {
   chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 0 });
   await new Promise((resolve) => setTimeout(resolve, 50));
   const tooltip = el.lastElementChild as HTMLElement;
-  const result = { text: tooltip.textContent, img: el.querySelector('img') };
+  const result = {
+    text: tooltip.textContent,
+    img: el.querySelector('img'),
+    html: tooltip.innerHTML,
+  };
   chart.dispose();
   el.remove();
   return result;
@@ -110,7 +114,105 @@ describe('copilot chart tooltip', () => {
   });
 });
 
+const cssInjection = 'red;background:url(https://evil.example/x)';
+
+describe('chart style values', () => {
+  it('keeps plain colours and fonts', () => {
+    const config = parseChartConfig({
+      color: ['#5470c6', '#abc', 'rgba(1, 2, 3, 0.5)', 'hsl(10, 50%, 50%)', 'steelblue'],
+      backgroundColor: 'transparent',
+      title: {
+        text: 't',
+        textStyle: { color: '#fff', fontFamily: 'Inter, sans-serif', fontWeight: 'bold' },
+      },
+      series: [{ type: 'bar', color: '#000' }],
+    });
+    expect(config?.color).toHaveLength(5);
+    expect(config?.title?.textStyle).toEqual({
+      color: '#fff',
+      fontFamily: 'Inter, sans-serif',
+      fontWeight: 'bold',
+    });
+    expect(config?.series[0]?.color).toBe('#000');
+  });
+
+  it('drops colour and font values that carry extra CSS', () => {
+    const config = parseChartConfig({
+      color: ['#5470c6', cssInjection],
+      backgroundColor: 'url(https://evil.example/x)',
+      title: {
+        text: 't',
+        textStyle: { color: 'red red', fontFamily: 'x;top:0', fontWeight: 'bold;x:1' },
+      },
+      legend: { textStyle: { color: 'rgb(1,2,3);x:1' } },
+      xAxis: { axisLabel: { color: cssInjection } },
+      yAxis: [{ axisLabel: { fontFamily: 'a:b' } }],
+      series: [{ type: 'bar', color: 'red; position: fixed' }],
+    });
+
+    expect(JSON.stringify(config)).not.toMatch(/url|;|position/);
+    expect(config?.color).toBeUndefined();
+    expect(config?.series[0]).toEqual({ type: 'bar' });
+  });
+
+  it('keeps tooltip markers free of injected CSS', async () => {
+    const hostile = {
+      tooltip: { trigger: 'axis' },
+      xAxis: { type: 'category' },
+      color: [cssInjection],
+      series: [{ type: 'bar' }],
+    };
+
+    expect((await openTooltip(hostile)).html).toContain('url(');
+    expect(
+      (await openTooltip(parseChartConfig({ ...hostile, yAxis: {} }) ?? {})).html,
+    ).not.toContain('url(');
+  });
+});
+
+describe('modifyChartConfig', () => {
+  it('drops a client colour carrying CSS when the model keeps the current palette', async () => {
+    mockGenerateObject.mockResolvedValueOnce({
+      object: { chartConfig: { series: [{ type: 'bar', name: 'count' }] }, dataMapping: [] },
+    });
+    const { modifyChartConfig } = await import('../chart/generator');
+
+    const { config } = await modifyChartConfig(
+      { series: [{ type: 'bar' }], color: [cssInjection] },
+      [{ month: '2025-01', count: 3 }],
+      'make it blue',
+    );
+
+    expect(JSON.stringify(config)).not.toMatch(/url|evil/);
+  });
+});
+
 describe('generateChartConfig', () => {
+  it('uses the default palette when the model returns a colour with extra CSS', async () => {
+    mockGenerateObject.mockResolvedValueOnce({
+      object: {
+        chartConfig: {
+          series: [{ type: 'bar', name: 'count', color: cssInjection }],
+          color: [cssInjection],
+        },
+        dataMapping: [],
+      },
+    });
+    const { generateChartConfig } = await import('../chart/generator');
+
+    const { config } = await generateChartConfig(
+      [
+        { month: '2025-01', count: 3 },
+        { month: '2025-02', count: 5 },
+        { month: '2025-03', count: 8 },
+      ],
+      'commits per month',
+    );
+
+    expect(config?.color?.length).toBeGreaterThan(0);
+    expect(JSON.stringify(config)).not.toMatch(/url|evil/);
+  });
+
   it('drops extra axis keys from the model response before returning it', async () => {
     mockGenerateObject.mockResolvedValueOnce({
       object: { chartConfig: { ...hostileConfig, color: ['#000'] }, dataMapping: [] },
