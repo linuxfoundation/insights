@@ -70,10 +70,16 @@ watch(
 // In-app links skip the server-side redirect (server/middleware/slug-redirects.ts) for old slugs.
 watch(
   () => data.value?.canonicalSlug,
-  async (canonicalSlug) => {
+  async (canonicalSlug, _previous, onCleanup) => {
     if (!import.meta.client || !canonicalSlug || canonicalSlug === orgSlug) return;
+    let stopped = false;
+    onCleanup(() => {
+      stopped = true;
+    });
     const target = await $fetch<OrganizationProfile>(`/api/organization-page/${canonicalSlug}`).catch(() => undefined);
-    if (target?.canonicalSlug !== canonicalSlug) return;
+    if (stopped || route.params.orgSlug !== orgSlug || target?.canonicalSlug !== canonicalSlug) {
+      return;
+    }
     await navigateTo(route.fullPath.replace(`/company/${orgSlug}`, `/company/${canonicalSlug}`), {
       replace: true,
     });
