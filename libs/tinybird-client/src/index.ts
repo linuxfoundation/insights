@@ -8,6 +8,7 @@ export {
   TinybirdQueueFullError,
   TinybirdQueueTimeoutError,
   TinybirdProjectNotFoundError,
+  TinybirdEmptyScopeError,
   TinybirdInvalidResponseError,
   TinybirdUnavailableError,
 } from './errors.js';

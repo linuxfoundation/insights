@@ -33,6 +33,13 @@ export class TinybirdProjectNotFoundError extends TinybirdClientError {
   }
 }
 
+export class TinybirdEmptyScopeError extends TinybirdClientError {
+  constructor(key: string) {
+    super(400, `Empty ${key} parameter`);
+    this.name = 'TinybirdEmptyScopeError';
+  }
+}
+
 export class TinybirdInvalidResponseError extends TinybirdClientError {
   constructor(message = 'Invalid response from Tinybird') {
     super(502, message);

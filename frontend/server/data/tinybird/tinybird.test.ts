@@ -28,6 +28,11 @@ vi.mock('@lfx-insights/tinybird-client', () => ({
     getBucketIdForProject: vi.fn(),
   }),
   TinybirdClientError: MockTinybirdClientError,
+  TinybirdEmptyScopeError: class TinybirdEmptyScopeError extends MockTinybirdClientError {
+    constructor(key: string) {
+      super(400, `Empty ${key} parameter`);
+    }
+  },
   TinybirdQueueFullError: class TinybirdQueueFullError extends MockTinybirdClientError {
     constructor() {
       super(503, 'Tinybird request queue full');
@@ -121,6 +126,17 @@ describe('fetchFromTinybird shim', () => {
       error.mockRestore();
     },
   );
+
+  it('reports an empty project scope as a bad request', async () => {
+    const lib = await import('@lfx-insights/tinybird-client');
+    mockClientFetch.mockRejectedValue(new lib.TinybirdEmptyScopeError('project'));
+
+    const { fetchFromTinybird } = await import('./tinybird');
+
+    await expect(
+      fetchFromTinybird('/v0/pipes/health_score_stars.json', { project: '' }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+  });
 
   it('re-throws non-TinybirdClientError errors unchanged', async () => {
     const original = new Error('network failure');
