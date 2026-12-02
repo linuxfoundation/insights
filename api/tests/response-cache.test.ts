@@ -50,7 +50,7 @@ const redis = vi.hoisted(() => {
       { keys, arguments: args }: { keys: string[]; arguments: string[] },
     ) {
       if (state.storeResult >= 0) {
-        sets.push({ key: keys[0]!, options: { ttl: Number(args[1]), caller: keys[3] } });
+        sets.push({ key: keys[0]!, options: { ttl: Number(args[1]), caller: args[7] } });
         entries.set(keys[0]!, args[0]!);
       }
       return state.storeResult;
@@ -226,7 +226,7 @@ describe('response cache', () => {
     expect(second.headers['cache-control']).toBe('private, max-age=0');
     expect(mockFetch.mock.calls.length).toBe(tinybirdCalls);
     expect(redis.sets.map(({ options }) => options)).toEqual([
-      { ttl: SHORT_TTL_SECONDS, caller: `insights-api:cache-index:${SHORT_TTL_SECONDS}:jdoe` },
+      { ttl: SHORT_TTL_SECONDS, caller: 'jdoe' },
     ]);
     expect(lookups()).toEqual(['miss', 'hit']);
   });
@@ -284,7 +284,7 @@ describe('response cache', () => {
 
     expect((await get('/v1-alpha/categories', token)).statusCode).toBe(200);
     expect(redis.sets.map(({ options }) => options)).toEqual([
-      { ttl: LONG_TTL_SECONDS, caller: `insights-api:cache-index:${LONG_TTL_SECONDS}:jdoe` },
+      { ttl: LONG_TTL_SECONDS, caller: 'jdoe' },
     ]);
   });
 
@@ -324,7 +324,7 @@ describe('response cache', () => {
 
     expect((await get(organizationRoute, token, premium)).statusCode).toBe(200);
     expect(redis.sets.map(({ options }) => options)).toEqual([
-      { ttl: SHORT_TTL_SECONDS, caller: `insights-api:cache-index:${SHORT_TTL_SECONDS}:jdoe` },
+      { ttl: SHORT_TTL_SECONDS, caller: 'jdoe' },
     ]);
     expect(counted('insights.api.cache.evictions')).toEqual([3]);
   });

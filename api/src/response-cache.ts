@@ -38,7 +38,7 @@ export const CALLER_BUDGET_BYTES = CACHE_BUDGET_BYTES / 16;
 // Redis's own per-key and expiry overhead, so a tiny body still counts at its real cost.
 const KEY_OVERHEAD_BYTES = 128;
 // Bounds one write's work in Redis; a write that would need more evictions is skipped.
-const MAX_EVICTIONS = 1000;
+const MAX_EVICTIONS = 200;
 
 type Lookup = 'hit' | 'miss' | 'bypass';
 
@@ -81,80 +81,103 @@ export function cacheKey(
   return `insights-api:cache:${process.env.API_BUILD_SHA || 'local'}:${routeUrl}:${digest}`;
 }
 
-// Each tier keeps an index of its live entries, scored by expiry, and the bytes they hold; each
-// caller keeps the same for its own entries. Members are `<size>:<key>`.
+// Each tier keeps an index of its live entries scored by expiry, and a hash holding each entry's
+// `<size>:<owner>`, the tier's bytes and each owner's bytes. Owners keep an index of their own.
 const STORE_SCRIPT = `
-local entryKey, tierIndex, tierBytes, callerIndex, callerBytes = KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5]
+local entryKey, tierIndex, meta = KEYS[1], KEYS[2], KEYS[3]
 local entry, ttl, now, size = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), tonumber(ARGV[4])
-local tierBudget, callerBudget, maxEvictions = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7])
-local hasCaller = callerIndex ~= ''
-local member = size .. ':' .. entryKey
+local tierBudget, callerBudget, maxWork, caller = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7]), ARGV[8]
 
-local function sizeOf(m) return tonumber(string.match(m, '^(%d+):')) end
-local function keyOf(m) return string.match(m, '^%d+:(.*)$') end
-local function used(bytes) return tonumber(redis.call('GET', bytes) or '0') end
-
-local function prune(index, bytes)
-  local expired = redis.call('ZRANGEBYSCORE', index, '-inf', now, 'LIMIT', 0, maxEvictions)
-  for _, m in ipairs(expired) do
-    redis.call('ZREM', index, m)
-    redis.call('DECRBY', bytes, sizeOf(m))
+local function ownerIndex(owner) return tierIndex .. ':' .. owner end
+local function used(field)
+  local value = tonumber(redis.call('HGET', meta, field) or '0')
+  if value < 0 then
+    redis.call('HDEL', meta, field)
+    return 0
   end
-  if redis.call('ZCARD', index) == 0 then redis.call('DEL', bytes) end
+  return value
+end
+local function adjust(field, by)
+  if redis.call('HINCRBY', meta, field, by) <= 0 then redis.call('HDEL', meta, field) end
 end
 
-prune(tierIndex, tierBytes)
-if hasCaller then prune(callerIndex, callerBytes) end
-
-local expiry = now + ttl * 1000
-local function track(index, bytes)
-  if redis.call('ZADD', index, expiry, member) == 1 then redis.call('INCRBY', bytes, size) end
-  redis.call('PEXPIRE', index, ttl * 1000)
-  redis.call('PEXPIRE', bytes, ttl * 1000)
+-- Drops an entry from every index and count, and deletes it when asked.
+local function forget(key, delete)
+  redis.call('ZREM', tierIndex, key)
+  local info = redis.call('HGET', meta, key)
+  if info then
+    local bytes, owner = string.match(info, '^(%d+):(.*)$')
+    adjust('bytes', -tonumber(bytes))
+    if owner ~= '' then
+      redis.call('ZREM', ownerIndex(owner), key)
+      adjust('bytes:' .. owner, -tonumber(bytes))
+    end
+    redis.call('HDEL', meta, key)
+  end
+  if delete then redis.call('DEL', key) end
 end
 
--- A key stored again, by a concurrent miss, is already counted.
-if redis.call('ZSCORE', tierIndex, member) then
-  redis.call('SET', entryKey, entry, 'EX', ttl)
-  track(tierIndex, tierBytes)
-  if hasCaller then track(callerIndex, callerBytes) end
-  return 0
+-- Without its hash the index counts nothing, so it is dropped and the entries age out uncounted.
+if redis.call('EXISTS', meta) == 0 then redis.call('DEL', tierIndex) end
+for _, key in ipairs(redis.call('ZRANGEBYSCORE', tierIndex, '-inf', now, 'LIMIT', 0, maxWork)) do
+  forget(key, false)
 end
 
-if size > tierBudget or (hasCaller and size > callerBudget) then return -1 end
+-- A key stored again replaces its earlier copy and that copy's count.
+if redis.call('HEXISTS', meta, entryKey) == 1 then forget(entryKey, true) end
+
+if size > tierBudget or (caller ~= '' and size > callerBudget) then return -1 end
+
+-- The oldest entries of an index that free enough room, or nil when more than maxWork would.
+local function oldest(index, field, budget)
+  local need = used(field) + size - budget
+  if need <= 0 then return {} end
+  local keys = redis.call('ZRANGE', index, 0, maxWork - 1)
+  if #keys == 0 then
+    redis.call('HDEL', meta, field)
+    return {}
+  end
+  local picked, freed = {}, 0
+  for _, key in ipairs(keys) do
+    picked[#picked + 1] = key
+    freed = freed + tonumber(string.match(redis.call('HGET', meta, key) or '0:', '^(%d+):'))
+    if freed >= need then return picked end
+  end
+  return nil
+end
 
 local evicted = 0
-local function evict(index, bytes, budget, other, otherBytes)
-  while used(bytes) + size > budget do
-    if evicted >= maxEvictions then return false end
-    local popped = redis.call('ZPOPMIN', index)
-    if #popped == 0 then
-      redis.call('DEL', bytes)
-      return true
-    end
-    local m = popped[1]
-    redis.call('DECRBY', bytes, sizeOf(m))
-    -- Only an entry still in the tier index is live; the caller index may hold one the tier evicted.
-    if other == nil or redis.call('ZREM', other, m) == 1 then
-      if other ~= nil then redis.call('DECRBY', otherBytes, sizeOf(m)) end
-      redis.call('DEL', keyOf(m))
-    end
-    evicted = evicted + 1
-  end
-  return true
+local function evict(keys)
+  for _, key in ipairs(keys) do forget(key, true) end
+  evicted = evicted + #keys
 end
 
-if hasCaller and not evict(callerIndex, callerBytes, callerBudget, tierIndex, tierBytes) then return -1 end
-if not evict(tierIndex, tierBytes, tierBudget, nil, nil) then return -1 end
+if caller ~= '' then
+  local keys = oldest(ownerIndex(caller), 'bytes:' .. caller, callerBudget)
+  if keys == nil then return -1 end
+  evict(keys)
+end
+local keys = oldest(tierIndex, 'bytes', tierBudget)
+if keys == nil then return -1 end
+evict(keys)
 
+local expiry, lifetime = now + ttl * 1000, ttl * 1000
 redis.call('SET', entryKey, entry, 'EX', ttl)
-track(tierIndex, tierBytes)
-if hasCaller then track(callerIndex, callerBytes) end
+redis.call('ZADD', tierIndex, expiry, entryKey)
+redis.call('HSET', meta, entryKey, size .. ':' .. caller)
+redis.call('HINCRBY', meta, 'bytes', size)
+redis.call('PEXPIRE', tierIndex, lifetime)
+redis.call('PEXPIRE', meta, lifetime)
+if caller ~= '' then
+  redis.call('ZADD', ownerIndex(caller), expiry, entryKey)
+  redis.call('HINCRBY', meta, 'bytes:' .. caller, size)
+  redis.call('PEXPIRE', ownerIndex(caller), lifetime)
+end
 return evicted
 `;
 
 const tierKey = (ttl: number) => `insights-api:cache-index:${ttl}`;
-const tierBytesKey = (ttl: number) => `insights-api:cache-bytes:${ttl}`;
+const tierMetaKey = (ttl: number) => `insights-api:cache-meta:${ttl}`;
 
 export interface StoreResult {
   stored: boolean;
@@ -171,13 +194,11 @@ export async function storeEntry(
   caller: string | null,
   now = Date.now(),
 ): Promise<StoreResult> {
-  // The key is held three times: the entry and both index members.
-  const size = Buffer.byteLength(entry) + 3 * Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
-  const callerKeys =
-    caller === null ? ['', ''] : [`${tierKey(ttl)}:${caller}`, `${tierBytesKey(ttl)}:${caller}`];
+  // The key is held four times: the entry, both index members and its hash field.
+  const size = Buffer.byteLength(entry) + 4 * Buffer.byteLength(key) + KEY_OVERHEAD_BYTES;
   const result = Number(
     await redis.eval(STORE_SCRIPT, {
-      keys: [key, tierKey(ttl), tierBytesKey(ttl), ...callerKeys],
+      keys: [key, tierKey(ttl), tierMetaKey(ttl)],
       arguments: [
         entry,
         String(ttl),
@@ -186,6 +207,7 @@ export async function storeEntry(
         String(CACHE_BUDGET_BYTES),
         String(CALLER_BUDGET_BYTES),
         String(MAX_EVICTIONS),
+        caller ?? '',
       ],
     }),
   );
