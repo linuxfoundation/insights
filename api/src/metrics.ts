@@ -8,8 +8,8 @@ type Tags = Record<string, string>;
 
 const named = (metric: string) => `insights.api.${metric}`;
 
-export function count(metric: string, tags: Tags): void {
-  tracer.dogstatsd.increment(named(metric), 1, tags);
+export function count(metric: string, tags: Tags, value = 1): void {
+  tracer.dogstatsd.increment(named(metric), value, tags);
 }
 
 export function timing(metric: string, ms: number, tags: Tags): void {
