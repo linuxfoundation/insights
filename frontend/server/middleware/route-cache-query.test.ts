@@ -100,6 +100,16 @@ describe('route cache query middleware with the real Nitro cache', () => {
   });
 });
 
+describe('canonicalQuery', () => {
+  it('keys list values exactly as sent, since handlers tell repos= from repos=&repos= apart', async () => {
+    const { canonicalQuery } = await import('./route-cache-query');
+    const spec = { lists: ['repos'] };
+
+    expect(canonicalQuery({ repos: '' }, spec)).not.toBe(canonicalQuery({ repos: ['', ''] }, spec));
+    expect(canonicalQuery({ repos: 'a', junk: 'x' }, spec)).toBe('repos=a');
+  });
+});
+
 describe('route cache query specs', () => {
   const apiDir = path.join(__dirname, '../api');
   const walk = (dir: string): string[] =>
@@ -128,7 +138,14 @@ describe('route cache query specs', () => {
     if (source.includes('parseCncfCountryFilter(')) {
       ['countryCode', 'startDate', 'endDate'].forEach((k) => keys.add(k));
     }
+    // getValidatedQuery reads the keys of its zod schema; a z.array member is a list.
+    const schema = source.match(/querySchema = z\.object\(\{([\s\S]*?)\n\}\)/)?.[1] ?? '';
+    const schemaLists = [...schema.matchAll(/^\s*(\w+): .*z\.array/gm)].map((m) => m[1]!);
+    for (const m of schema.matchAll(/^\s*(\w+): /gm)) {
+      if (!schemaLists.includes(m[1]!)) keys.add(m[1]!);
+    }
     const lists = [
+      ...schemaLists,
       ...new Set([...source.matchAll(/Array\.isArray\(query\??\.(\w+)\)/g)].map((m) => m[1]!)),
     ];
     const pg = source.match(
@@ -155,7 +172,12 @@ describe('route cache query specs', () => {
       if (/\.(post|put|patch|delete)\.ts$/.test(rel) || uncached.test(rel)) continue;
       const source = readFileSync(file, 'utf-8');
       // Reads the derivation can't see would be left out of the key.
-      expect(source, rel).not.toMatch(/const \{[^}]*\} = (getQuery|query)\b/);
+      expect(source, rel).not.toMatch(
+        /const \{[^}]*\} = (getQuery|query)\b|getQuery\(event\)\.|query\[/,
+      );
+      if (source.includes('getValidatedQuery')) {
+        expect(source, rel).toMatch(/getValidatedQuery\(event, querySchema\.parse\)/);
+      }
       for (const m of source.matchAll(/(\w+)\(query[,)]/g)) {
         expect(queryReaders, `${rel} passes query to ${m[1]}`).toContain(m[1]);
       }

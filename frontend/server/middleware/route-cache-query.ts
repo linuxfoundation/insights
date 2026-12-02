@@ -28,8 +28,9 @@ export function canonicalQuery(query: Query, spec: ReadQuery): string {
     if (value !== undefined) canonical.set(key, value);
   }
   for (const key of spec.lists ?? []) {
+    // Kept as sent: handlers tell `repos=` apart from `repos=&repos=`.
     const values = query[key] === undefined ? [] : ([query[key]].flat() as string[]);
-    [...new Set(values)].sort().forEach((value) => canonical.append(key, value));
+    values.forEach((value) => canonical.append(key, value));
   }
   if (spec.pagination) {
     const [defaultPageSize, maxPageSize] = spec.pagination;

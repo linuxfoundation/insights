@@ -20,21 +20,23 @@ const organizationExists = defineCachedFunction(
   },
 );
 
-const slugFromPath = (rest: string): string => {
+// Decoded like the router does, so an encoded prefix can't skip the check.
+const decodedPath = (path: string): string => {
   try {
-    return decodeURIComponent(rest.split(/[/?]/)[0] ?? '');
+    return decodeURIComponent(path.split('?')[0]!);
   } catch {
-    throw createError({ statusCode: 400, statusMessage: 'Invalid company slug' });
+    throw createError({ statusCode: 400, statusMessage: 'Invalid path' });
   }
 };
 
 // Sorts after rate-limiter.ts; 404s an unknown company before the route cache stores it.
 export default defineEventHandler(async (event) => {
-  if (!event.path.startsWith(PREFIX)) {
+  const path = decodedPath(event.path);
+  if (!path.startsWith(PREFIX)) {
     return;
   }
 
-  const orgSlug = slugFromPath(event.path.slice(PREFIX.length));
+  const orgSlug = path.slice(PREFIX.length).split('/')[0];
   if (orgSlug && !(await organizationExists(orgSlug))) {
     throw createError({ statusCode: 404, statusMessage: 'Company not found' });
   }

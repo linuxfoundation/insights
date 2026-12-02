@@ -65,6 +65,14 @@ describe('organization page existence middleware', () => {
     });
   });
 
+  it('checks an encoded path prefix too', async () => {
+    mockFetchFromTinybird.mockResolvedValue({ data: [] });
+
+    await expect(handler(eventFor('/api/%6Frganization-page/made-up/kpis'))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+
   it('ignores other routes', async () => {
     await handler(eventFor('/api/organization/metrics'));
 
