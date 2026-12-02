@@ -101,7 +101,7 @@ export default defineEventHandler(async (event): Promise<CommunityCollection | E
   try {
     // Run guardrail checks on name and description if collection is public
     if (!body.isPrivate) {
-      const guardrailResult = await checkGuardrails([
+      const guardrailResult = await checkGuardrails(event, [
         { field: 'name', value: body.name.trim() },
         { field: 'description', value: body.description?.trim() || '' },
       ]);

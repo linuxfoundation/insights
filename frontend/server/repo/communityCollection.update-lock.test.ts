@@ -26,7 +26,7 @@ function createRepo() {
 describe('CommunityCollectionRepository.update', () => {
   it('locks the row and passes its state to the hook before writing', async () => {
     const { repo, query, calls } = createRepo();
-    const hook = vi.fn(async () => {
+    const hook = vi.fn(() => {
       calls.push('hook');
     });
 
@@ -43,11 +43,25 @@ describe('CommunityCollectionRepository.update', () => {
     const { repo, calls } = createRepo();
 
     await expect(
-      repo.update('c1', 'u', { name: 'Blocked' }, async () => {
-        throw { statusCode: 422 };
+      repo.update('c1', 'u', { name: 'Blocked' }, () => {
+        throw { statusCode: 409 };
       }),
-    ).rejects.toMatchObject({ statusCode: 422 });
+    ).rejects.toMatchObject({ statusCode: 409 });
 
     expect(calls).toEqual(['BEGIN', 'SELECT "ssoUserId",', 'ROLLBACK']);
+  });
+
+  it('reads the owned row for pre-lock moderation without a transaction or lock', async () => {
+    const query = vi.fn(async () => ({
+      rows: [{ ssoUserId: 'u', name: 'List', description: null, isPrivate: false }],
+    }));
+    const pool = { query, connect: vi.fn() } as unknown as Pool;
+    const repo = new CommunityCollectionRepository(pool);
+
+    await expect(repo.findOwnedState('c1', 'u')).resolves.toMatchObject({ isPrivate: false });
+    await expect(repo.findOwnedState('c1', 'other')).rejects.toMatchObject({ statusCode: 403 });
+
+    expect(query.mock.calls[0][0]).not.toContain('FOR NO KEY UPDATE');
+    expect(pool.connect).not.toHaveBeenCalled();
   });
 });

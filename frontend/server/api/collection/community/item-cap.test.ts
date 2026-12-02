@@ -13,6 +13,7 @@ vi.mock('~~/server/utils/cache', () => ({ invalidateRouteCache: vi.fn() }));
 vi.mock('~~/server/repo/communityCollection.repo', () => ({
   CommunityCollectionRepository: class {
     findById = mockFindById;
+    findOwnedState = mockFindById;
     update = mockUpdate;
   },
 }));

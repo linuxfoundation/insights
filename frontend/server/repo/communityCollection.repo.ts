@@ -118,7 +118,8 @@ export class CommunityCollectionRepository {
     id: string,
     ssoUserId: string,
     input: UpdateCommunityCollectionInput,
-    beforeWrite?: (current: LockedCollectionState) => Promise<void>,
+    // Runs under the row lock; keep it synchronous so no network call holds the lock.
+    beforeWrite?: (current: LockedCollectionState) => void,
   ): Promise<CommunityCollection> {
     const client = await this.pool.connect();
 
@@ -619,13 +620,19 @@ export class CommunityCollectionRepository {
     return taken.rows.length > 0 ? `${slug}-${randomBytes(3).toString('hex')}` : slug;
   }
 
+  // Unlocked read of the owner's row, so slow work can run before update() takes the lock.
+  async findOwnedState(id: string, ssoUserId: string): Promise<LockedCollectionState> {
+    return this.validateOwnership(this.pool, id, ssoUserId, false);
+  }
+
   private async validateOwnership(
-    client: PoolClient,
+    client: PoolClient | Pool,
     collectionId: string,
     ssoUserId: string,
+    lock = true,
   ): Promise<LockedCollectionState> {
     const result = await client.query(
-      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL FOR NO KEY UPDATE`,
+      `SELECT "ssoUserId", name, description, "isPrivate" FROM collections WHERE id = $1 AND "deletedAt" IS NULL${lock ? ' FOR NO KEY UPDATE' : ''}`,
       [collectionId],
     );
 
