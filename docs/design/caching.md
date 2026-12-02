@@ -30,8 +30,11 @@ workflows. Route rules, keys and TTLs are listed in
 
 ## Component map
 
-The public API caches in the Redis named by `API_REDIS_URL`, which `response-cache.ts` treats as
-shared with the site; its keys carry their own prefix. The API gateway's edge cache holds who the
+The public API caches in the Redis named by `API_REDIS_URL`, which is the same instance as the
+site's; its keys carry their own prefix. That Redis runs with `maxmemory 12gb` and `noeviction`,
+sized for the site's 8 GiB route-cache cap, the API's 1 GiB cache budget and the sessions,
+revocation markers and rate limits; the arithmetic is in
+[`api/README.md`](../../api/README.md#redis-memory). The API gateway's edge cache holds who the
 caller is, not response data.
 
 ```mermaid
