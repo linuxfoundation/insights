@@ -13,6 +13,7 @@ import {
   fetchHealthScoreMetrics,
   HealthScoreFilters,
 } from '~~/server/helpers/health-score.helpers';
+import { isClientError } from '~~/server/utils/common';
 import { logError } from '~~/server/utils/log';
 
 export default defineEventHandler(async (event) => {
@@ -38,7 +39,7 @@ export default defineEventHandler(async (event) => {
 
     return createHealthScoreSchema(healthScore);
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     logError('project/overview/health-score', 'Failed to fetch health score', error);

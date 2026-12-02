@@ -3,6 +3,14 @@
 import { DateTime } from 'luxon';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+process.env.NUXT_TINYBIRD_CALLER_SLOTS = '2';
+
+const mockGetBucketIdForProject = vi.fn();
+vi.mock('./bucket-cache', () => ({
+  getBucketIdForProject: (...args: unknown[]) => mockGetBucketIdForProject(...args),
+}));
+process.env.NUXT_TINYBIRD_CALLER_QUEUE_LIMIT = '3';
+
 // Mock the entire lib so the shim is isolated
 const mockClientFetch = vi.fn();
 const mockClientPost = vi.fn();
@@ -20,7 +28,8 @@ const MockTinybirdClientError = vi.hoisted(
     },
 );
 
-vi.mock('@lfx-insights/tinybird-client', () => ({
+vi.mock('@lfx-insights/tinybird-client', async (importActual) => ({
+  ...(await importActual<typeof import('@lfx-insights/tinybird-client')>()),
   createTinybirdClient: () => ({
     fetch: mockClientFetch,
     post: mockClientPost,
@@ -76,6 +85,27 @@ describe('fetchFromTinybird shim', () => {
 
     const [, query] = mockClientFetch.mock.calls[0] as [string, Record<string, unknown>];
     expect(query.dateParam).toBe('2025-03-20 00:00:00');
+  });
+
+  it.each([
+    ['an unparseable date', DateTime.fromISO('not-a-date')],
+    ['a date before 1970', DateTime.utc(1900, 1, 1)],
+    ['a date years in the future', DateTime.utc().plus({ years: 5 })],
+  ])('rejects %s with 400 before calling Tinybird', async (_label, startDate) => {
+    const { fetchFromTinybird } = await import('./tinybird');
+
+    await expect(fetchFromTinybird('/mock-path', { startDate })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    expect(mockClientFetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a bad date before looking up the project bucket', async () => {
+    const { fetchFromTinybird } = await import('./tinybird');
+    await expect(
+      fetchFromTinybird('/mock-path', { project: 'k8s', startDate: DateTime.utc(1800, 1, 1) }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(mockGetBucketIdForProject).not.toHaveBeenCalled();
   });
 
   it('passes undefined/null values through (client filters them)', async () => {
@@ -235,5 +265,90 @@ describe('addDataToTinybirdDatasource shim', () => {
     await expect(addDataToTinybirdDatasource('my_datasource', {})).rejects.toThrow(
       'network failure',
     );
+  });
+});
+
+describe('per-client Tinybird slots', () => {
+  const eventFrom = (ip: string) => ({
+    headers: new Headers({ 'cf-connecting-ip': ip }),
+    node: { req: { headers: { 'cf-connecting-ip': ip }, socket: { destroyed: false } } },
+  });
+  let currentEvent: ReturnType<typeof eventFrom> | undefined;
+
+  beforeEach(() => {
+    mockClientFetch.mockReset();
+    vi.stubGlobal('useRuntimeConfig', () => ({ rateLimiter: { secret: 's' } }));
+    vi.stubGlobal('useEvent', () => {
+      if (!currentEvent) throw new Error('no request context');
+      return currentEvent;
+    });
+  });
+
+  it("refuses one client's overflow with 429 while another client's query still runs", async () => {
+    const { fetchFromTinybird } = await import('./tinybird');
+    let release!: () => void;
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    mockClientFetch.mockImplementation(async () => {
+      await gate;
+      return mockResult;
+    });
+
+    // Separate requests from one address, so one refused request doesn't drop the others.
+    const heavy = Array.from({ length: 5 }, () => {
+      currentEvent = eventFrom('203.0.113.7');
+      return fetchFromTinybird('/v0/pipes/health_score_stars.json', {});
+    });
+    currentEvent = eventFrom('203.0.113.7');
+    const overflow = fetchFromTinybird('/v0/pipes/health_score_forks.json', {});
+    await expect(overflow).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockClientFetch).toHaveBeenCalledTimes(2);
+
+    currentEvent = eventFrom('198.51.100.9');
+    const other = fetchFromTinybird('/v0/pipes/active_contributors.json', {});
+    await new Promise((done) => setImmediate(done));
+    expect(mockClientFetch).toHaveBeenCalledTimes(3);
+
+    release();
+    await expect(Promise.all([...heavy, other])).resolves.toHaveLength(6);
+    currentEvent = undefined;
+  });
+
+  it("drops a failed request's queued queries instead of running them", async () => {
+    const { fetchFromTinybird } = await import('./tinybird');
+    let fail!: (err: Error) => void;
+    mockClientFetch
+      .mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            fail = reject;
+          }),
+      )
+      .mockImplementationOnce(() => new Promise(() => {}));
+
+    currentEvent = eventFrom('203.0.113.8');
+    const first = fetchFromTinybird('/v0/pipes/health_score_stars.json', {});
+    void fetchFromTinybird('/v0/pipes/health_score_forks.json', {});
+    const queued = fetchFromTinybird('/v0/pipes/health_score_issues.json', {});
+    await new Promise((done) => setImmediate(done));
+
+    fail(new Error('boom'));
+    await expect(first).rejects.toThrow('boom');
+    await expect(queued).rejects.toMatchObject({ statusCode: 429 });
+    expect(mockClientFetch).toHaveBeenCalledTimes(2);
+    currentEvent = undefined;
+  });
+
+  it('runs unbounded outside a request context', async () => {
+    const { fetchFromTinybird } = await import('./tinybird');
+    mockClientFetch.mockResolvedValue(mockResult);
+    currentEvent = undefined;
+
+    await Promise.all(
+      Array.from({ length: 10 }, () => fetchFromTinybird('/v0/pipes/mock.json', {})),
+    );
+
+    expect(mockClientFetch).toHaveBeenCalledTimes(10);
   });
 });

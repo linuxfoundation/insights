@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { getBooleanQueryParam } from '~~/server/utils/common';
+import { isClientError } from '~~/server/utils/common';
 import {
   paginationTotal,
   paginationHasMore,
@@ -54,8 +55,7 @@ export default defineEventHandler(
         hasMore: paginationHasMore(res, page, pageSize),
       };
     } catch (err: unknown) {
-      if (err && typeof err === 'object' && 'statusCode' in err && err.statusCode === 404)
-        throw err;
+      if (isClientError(err)) throw err;
       console.error('Error fetching vulnerabilities list:', err);
       throw createError({ statusCode: 500, statusMessage: 'Internal server error' });
     }

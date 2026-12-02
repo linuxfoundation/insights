@@ -444,6 +444,44 @@ describe('checkRateLimit', () => {
       expect(new Set(keys).size).toBe(1);
     });
 
+    it('pools every path a bucket rule matches into one budget per client', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        rules: [{ route: '/api/widget/*', maxRequests: 9, windowSeconds: 60, bucket: 'widget' }],
+      };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+
+      const keys: unknown[] = [];
+      for (const path of [
+        '/api/widget/development/pull-requests?project=k8s',
+        '/api/widget/development/pull-requests?project=envoy',
+        '/api/widget/popularity/stars?project=k8s&junk=1',
+      ]) {
+        const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+        const result = await checkRateLimit(createEvent({ path, method: 'GET' }), config, redis);
+        expect(result.limit, path).toBe(9);
+        keys.push((redis.zAdd as ReturnType<typeof vi.fn>).mock.calls[0]![0]);
+      }
+      expect(new Set(keys).size).toBe(1);
+      expect(keys[0]).toMatch(/^ratelimit:GET:bucket:widget:/);
+    });
+
+    it('keeps the subnet check per pathname for a bucket rule', async () => {
+      const config: RateLimiterConfig = {
+        ...baseConfig,
+        subnetLimit: { maxRequests: 100, windowSeconds: 60 },
+        rules: [{ route: '/api/widget/*', maxRequests: 9, windowSeconds: 60, bucket: 'widget' }],
+      };
+      getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
+      const redis = createRedisMock({ count: 1, oldestScore: Date.now() });
+
+      await checkRateLimit(createEvent({ path: '/api/widget/a/b', method: 'GET' }), config, redis);
+
+      const keys = (redis.zAdd as ReturnType<typeof vi.fn>).mock.calls.map((call) => call[0]);
+      expect(keys[0]).toMatch(/^ratelimit:subnet:GET:\/api\/widget\/a\/b:/);
+      expect(keys[1]).toMatch(/^ratelimit:GET:bucket:widget:/);
+    });
+
     it('shares one bucket across query strings on a default-limit path', async () => {
       getHeadersMock.mockReturnValue({ 'cf-connecting-ip': '10.0.0.1' });
 

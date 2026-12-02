@@ -71,6 +71,20 @@ const rateLimiterConfig: RateLimiterConfig = {
       maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_BADGE_MAX_REQUESTS || '600'),
       windowSeconds: 60,
     },
+    {
+      route: '/api/project/*/overview/*',
+      methods: ['GET'],
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_HEALTH_SCORE_MAX_REQUESTS || '300'),
+      windowSeconds: 60,
+      bucket: 'project-overview', // up to 13 Tinybird queries each; one budget across every slug
+    },
+    {
+      route: '/api/widget/*',
+      methods: ['GET'],
+      maxRequests: parseInt(process.env.NUXT_RATE_LIMITER_WIDGET_MAX_REQUESTS || '1000'),
+      windowSeconds: 60,
+      bucket: 'widget', // one budget across every widget path and slug
+    },
   ],
 
   // /24 subnet rate limit — catches coordinated bot attacks from multiple IPs in the same subnet

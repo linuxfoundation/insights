@@ -11,6 +11,7 @@ import {
   createHealthScoreSchema,
   fetchHealthScoreMetrics,
 } from '~~/server/helpers/health-score.helpers';
+import { isClientError } from '~~/server/utils/common';
 import type { HealthScoreTinybird, HealthScoreResults } from '~~/types/overview/responses.types';
 
 export default defineEventHandler(async (event): Promise<HealthScoreResults | unknown> => {
@@ -45,7 +46,7 @@ export default defineEventHandler(async (event): Promise<HealthScoreResults | un
 
     return createHealthScoreSchema(healthScore);
   } catch (error: unknown) {
-    if (error && typeof error === 'object' && 'statusCode' in error && error.statusCode === 404) {
+    if (isClientError(error)) {
       throw error;
     }
     console.error('Error fetching health score:', error);

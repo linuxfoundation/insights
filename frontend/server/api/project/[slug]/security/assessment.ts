@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isClientError } from '~~/server/utils/common';
 import type { SecurityData } from '~~/types/security/responses.types';
 
 export default defineEventHandler(async (event): Promise<SecurityData[] | Error> => {
@@ -18,7 +19,7 @@ export default defineEventHandler(async (event): Promise<SecurityData[] | Error>
     );
     return res.data;
   } catch (err: unknown) {
-    if (err && typeof err === 'object' && 'statusCode' in err && err.statusCode === 404) {
+    if (isClientError(err)) {
       throw err;
     }
     console.error('Error fetching project security details:', err);
