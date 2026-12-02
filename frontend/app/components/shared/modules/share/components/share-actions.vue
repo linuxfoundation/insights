@@ -108,7 +108,7 @@ const copy = async (url: string) => {
 const email = () => {
   const title = props.defaults?.title ? `Check this out: ${props.defaults.title}` : 'Check this out';
   const url = encodeURIComponent(props.defaults.url);
-  const link = `mailto:?subject=${title}&body=${url}`;
+  const link = `mailto:?subject=${encodeURIComponent(title)}&body=${url}`;
   props.defaults.onShare?.('email');
   window?.open(link, '_blank');
 };
@@ -133,7 +133,7 @@ const twitter = () => {
 const reddit = () => {
   const url = encodeURIComponent(props.defaults.url);
   const title = props.defaults?.title ? `Explore ${props.defaults.title}` : 'Explore this';
-  const link = `https://www.reddit.com/submit?title=${title}&url=${url}`;
+  const link = `https://www.reddit.com/submit?title=${encodeURIComponent(title)}&url=${url}`;
   props.defaults.onShare?.('reddit');
   window?.open(link, '_blank');
 };
