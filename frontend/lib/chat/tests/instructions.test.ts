@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { executePipeInstructions } from '../instructions';
+import { resetCopilotPipeParamsCache } from '../pipe-guard';
 import type { PipeInstructions } from '../types';
 
 const mockOfetch = vi.fn();
@@ -12,14 +13,23 @@ vi.mock('ofetch', () => ({
 }));
 
 const rowsByPipe: Record<string, Record<string, unknown>[]> = {
-  current: [{ count: 150, startDate: '2025-01-06' }],
-  previous: [{ count: 100, startDate: '2024-12-30' }],
+  active_contributors: [{ count: 150, startDate: '2025-01-06' }],
+  active_organizations: [{ count: 100, startDate: '2024-12-30' }],
+};
+
+const openApi = {
+  paths: Object.fromEntries(
+    Object.keys(rowsByPipe).map((pipe) => [
+      `/pipes/${pipe}.{format}`,
+      { get: { parameters: [{ name: 'project', in: 'query' }] } },
+    ]),
+  ),
 };
 
 const formulaInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Count', pipeId: 'p1', sourceColumn: 'count' },
@@ -37,8 +47,8 @@ const formulaInstructions = (formula: string): PipeInstructions => ({
 
 const dateJoinInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Date', pipeId: 'p1', sourceColumn: 'startDate' },
@@ -62,7 +72,9 @@ const resultFor = async (formula: string, build = formulaInstructions) => {
 beforeEach(() => {
   vi.clearAllMocks();
   process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN = 'test-token';
+  resetCopilotPipeParamsCache();
   mockOfetch.mockImplementation((url: string) => {
+    if (url.endsWith('/v0/pipes/openapi.json')) return Promise.resolve(openApi);
     const pipe = /\/v0\/pipes\/([^.]+)\.json/.exec(url)?.[1] ?? '';
     return Promise.resolve({ data: rowsByPipe[pipe] ?? [] });
   });

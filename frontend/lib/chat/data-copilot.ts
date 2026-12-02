@@ -14,6 +14,7 @@ import { TextToSqlAgent, PipeAgent, RouterAgent, AuditorAgent } from './agents';
 import { RouterDecisionAction, StreamDataStatus, StreamDataType } from './enums';
 import { executePipeInstructions, executeTextToSqlInstructions } from './instructions';
 import { MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_QUESTION_LENGTH } from './limits';
+import { assertCopilotPipe, buildCopilotPipeParams } from './pipe-guard';
 import type {
   AgentResponseCompleteParams,
   AuditorAgentInput,
@@ -144,6 +145,28 @@ export class DataCopilot {
   private scopeQueryTools(segmentId: string): void {
     delete this.tbTools['explore_data'];
     delete this.tbTools['text_to_sql'];
+    delete this.tbTools['list_service_datasources'];
+    const callEndpoint = this.tbTools['call_endpoint'] as
+      | (TbTools[string] & { execute?: (input: unknown, options: unknown) => Promise<unknown> })
+      | undefined;
+    const callEndpointExecute = callEndpoint?.execute;
+    if (callEndpointExecute) {
+      // Same allow-list and declared parameters as executed pipe plans.
+      this.tbTools['call_endpoint'] = {
+        ...callEndpoint,
+        execute: async (
+          { endpoint_name, params, response_format }: Record<string, unknown>,
+          options: unknown,
+        ) => {
+          assertCopilotPipe(endpoint_name);
+          const scopedParams = await buildCopilotPipeParams(endpoint_name, params, this.bucketId);
+          return callEndpointExecute(
+            { endpoint_name, params: scopedParams, response_format },
+            options,
+          );
+        },
+      };
+    }
     const executeQuery = this.tbTools['execute_query'];
     if (executeQuery) {
       this.tbTools['execute_query'] = {
