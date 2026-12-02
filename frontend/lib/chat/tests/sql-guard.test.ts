@@ -80,6 +80,21 @@ describe('buildScopedCopilotSql', () => {
     expect(() => scoped("SELECT count() FROM activityTypes WHERE label = 'Zürich'")).not.toThrow();
   });
 
+  it('accepts USING lists, WITH FILL ranges and the in() function form', () => {
+    const using = scoped(
+      'SELECT count() FROM issues_analyzed a JOIN pull_requests_analyzed p USING id, segmentId',
+    );
+    expect(using.match(/__scope.segmentId = /g)).toHaveLength(2);
+    expect(() =>
+      scoped(
+        "SELECT toDate(openedAt) AS d, count() AS c FROM issues_analyzed GROUP BY d ORDER BY d WITH FILL FROM toDate('2024-01-01') TO today()",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      scoped("SELECT count() FROM issues_analyzed WHERE in(state, ('open', 'closed'))"),
+    ).not.toThrow();
+  });
+
   it('ignores SQL keywords inside string literals', () => {
     expect(() =>
       scoped(
@@ -172,6 +187,11 @@ describe('buildScopedCopilotSql', () => {
       'SELECT count() FROM issues_analyzed WHERE id IN (year)',
     ],
     ['a bare INTERVAL in an IN list', 'SELECT count() FROM issues_analyzed WHERE id IN (interval)'],
+    ['dictIsIn', "SELECT dictIsIn('hierarchy', 6, 3) FROM activityTypes"],
+    [
+      'a table as the set of the in() function form',
+      'SELECT count() FROM issues_analyzed WHERE in(state, members_sorted)',
+    ],
     [
       'a zero-width space after IN',
       'SELECT count() FROM activityTypes WHERE (id, title) IN\u200bpull_requests_analyzed',

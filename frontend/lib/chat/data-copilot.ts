@@ -148,7 +148,10 @@ export class DataCopilot {
     if (executeQuery) {
       this.tbTools['execute_query'] = {
         ...executeQuery,
-        execute: async ({ sql }: { sql: string }) => executeTextToSqlInstructions(sql, segmentId),
+        execute: async ({ sql }: { sql?: unknown }) => {
+          if (typeof sql !== 'string') throw new Error('Query rejected: sql must be a string');
+          return executeTextToSqlInstructions(sql, segmentId);
+        },
       };
     }
   }

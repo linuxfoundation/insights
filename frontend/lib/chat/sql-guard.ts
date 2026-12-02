@@ -20,7 +20,7 @@ const FORBIDDEN_KEYWORDS =
   /\b(INSERT|ALTER|CREATE|DROP|TRUNCATE|DELETE|UPDATE|RENAME|ATTACH|DETACH|OPTIMIZE|SYSTEM|GRANT|REVOKE|KILL|SETTINGS|INTO|OUTFILE|UNION|INTERSECT)\b|\b(FORMAT)\b(?!\s*\()/i;
 // Dictionary lookups and table functions read data outside the allowed tables wherever they appear.
 const FORBIDDEN_FUNCTIONS =
-  /\b(dictGet\w*|dictHas|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop|(?:global)?(?:not)?(?:null)?inIgnoreSet)\s*\(/i;
+  /\b(dict\w*|joinGet\w*|file|remote|remoteSecure|url|urlCluster|s3|s3Cluster|gcs|hdfs|hdfsCluster|azureBlobStorage\w*|cluster|clusterAllReplicas|merge|mergeTreeIndex|mysql|postgresql|mongodb|redis|sqlite|jdbc|odbc|input|view|viewIfPermitted|executable|dictionary|iceberg\w*|deltaLake\w*|hudi\w*|loop|(?:global)?(?:not)?(?:null)?inIgnoreSet)\s*\(/i;
 // Scalar helpers the model uses inside IN lists, e.g. IN (toYear(today()), toYear(today()) - 1).
 const IN_LIST_FUNCTIONS =
   /^(to[A-Z]\w*|today|yesterday|now|now64|lower|upper|concat|trim\w*|substring\w*|replace\w*|date\w*|add[A-Z]\w*|subtract[A-Z]\w*|if|coalesce|round|floor|ceil|abs|length)$/;
@@ -34,6 +34,11 @@ const IN_CALL = /\b(?:global)?(?:not)?(?:null)?in\s*\(/gi;
 const FROM_SYNTAX_FUNCTIONS = new Set(['EXTRACT', 'TRIM', 'SUBSTRING', 'POSITION', 'OVERLAY']);
 const FROM_CLAUSE_END =
   /^(WHERE|PREWHERE|GROUP|ORDER|LIMIT|HAVING|WINDOW|QUALIFY|UNION|INTERSECT|EXCEPT)\b/i;
+const JOIN_START =
+  /^(JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|GLOBAL|ANY|ALL|SEMI|ANTI|ASOF|PASTE)\b/i;
+// Words after which in( is the function form in(value, set) rather than the IN operator.
+const IN_FUNCTION_CONTEXT =
+  /(^|[(,=<>+\-*/]|\b(SELECT|WHERE|PREWHERE|HAVING|AND|OR|NOT|ON|WHEN|THEN|ELSE|BY))$/i;
 const SEGMENT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export class CopilotSqlRejectedError extends Error {}
@@ -140,6 +145,7 @@ const splitTopLevel = (sql: string): string[] => {
 const hasCommaJoin = (sql: string, fromEnd: number): boolean => {
   const startDepth = depthAt(sql, fromEnd);
   let depth = startDepth;
+  let inUsing = false;
   for (let i = fromEnd; i < sql.length; i++) {
     const ch = sql[i];
     if (ch === '(') depth++;
@@ -147,8 +153,12 @@ const hasCommaJoin = (sql: string, fromEnd: number): boolean => {
       depth--;
       if (depth < startDepth) return false;
     } else if (depth === startDepth) {
-      if (ch === ',') return true;
-      if (/\s/.test(sql[i - 1] ?? ' ') && FROM_CLAUSE_END.test(sql.slice(i))) return false;
+      const atWord = /\s/.test(sql[i - 1] ?? ' ');
+      if (ch === ',' && !inUsing) return true;
+      if (atWord && FROM_CLAUSE_END.test(sql.slice(i))) return false;
+      // An unparenthesized USING a, b column list runs until the next join.
+      if (atWord && /^USING\b/i.test(sql.slice(i))) inUsing = true;
+      else if (atWord && JOIN_START.test(sql.slice(i))) inUsing = false;
     }
   }
   return false;
@@ -225,7 +235,11 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
     const open = m.index! + m[0].length - 1;
     const args = masked.slice(open + 1, closingParenIndex(masked, open));
     if (/^\s*(SELECT|WITH)\b/i.test(args)) continue;
-    for (const arg of splitTopLevel(args)) {
+    const isFunctionForm =
+      !/^in/i.test(m[0]) || IN_FUNCTION_CONTEXT.test(masked.slice(0, m.index!).trimEnd());
+    // The function form's first argument is the value being tested; only the set is restricted.
+    const setArgs = isFunctionForm ? splitTopLevel(args).slice(1) : splitTopLevel(args);
+    for (const arg of setArgs) {
       let name = arg.trim();
       while (name.startsWith('(') && closingParenIndex(name, 0) === name.length - 1) {
         name = name.slice(1, -1).trim();
@@ -248,6 +262,8 @@ export function buildScopedCopilotSql(sql: string, segmentId: string): string {
   }
 
   const isFunctionSyntaxFrom = (index: number) => {
+    // ORDER BY ... WITH FILL FROM <expr> is a range bound, not a table.
+    if (/\bWITH\s+FILL\s+$/i.test(masked.slice(0, index))) return true;
     const open = enclosingParenIndex(masked, index);
     const name = open === null ? null : /([A-Za-z_]\w*)\s*$/.exec(masked.slice(0, open))?.[1];
     return (
