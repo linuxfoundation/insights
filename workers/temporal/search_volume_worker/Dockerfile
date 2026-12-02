@@ -27,9 +27,11 @@ RUN --mount=type=cache,id=pnpm,target=${PNPM_CACHE_DIR} pnpm config set store-di
 COPY ./submodules ./submodules
 COPY ./workers/temporal/base ./workers/temporal/base
 COPY ./workers/temporal/search_volume_worker ./workers/temporal/search_volume_worker
+COPY ./libs/postgres-client ./libs/postgres-client
 
 RUN --mount=type=cache,id=pnpm,target=${PNPM_CACHE_DIR} pnpm config set store-dir ${PNPM_CACHE_DIR} && \
     pnpm install --frozen-lockfile
+RUN pnpm --filter @lfx-insights/postgres-client build
 
 
 ## Runner stage
@@ -48,5 +50,6 @@ COPY ./workers/temporal/search_volume_worker/package.json ./package.json
 COPY --from=builder /insights-search-volume-app/node_modules /insights-search-volume-app/node_modules
 COPY --from=builder /insights-search-volume-app/submodules /insights-search-volume-app/submodules
 COPY --from=builder /insights-search-volume-app/workers /insights-search-volume-app/workers
+COPY --from=builder /insights-search-volume-app/libs /insights-search-volume-app/libs
 
 ENV PATH=/insights-search-volume-app/node_modules/.bin:$PATH

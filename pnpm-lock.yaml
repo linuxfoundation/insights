@@ -1156,6 +1156,9 @@ importers:
       '@crowd/temporal':
         specifier: workspace:*
         version: link:../../../submodules/crowd.dev/services/libs/temporal
+      '@lfx-insights/postgres-client':
+        specifier: workspace:*
+        version: link:../../../libs/postgres-client
       '@temporalio/activity':
         specifier: 'catalog:'
         version: 1.17.5
