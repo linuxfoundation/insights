@@ -12,14 +12,14 @@ vi.mock('ofetch', () => ({
 }));
 
 const rowsByPipe: Record<string, Record<string, unknown>[]> = {
-  current: [{ count: 150, startDate: '2025-01-06' }],
-  previous: [{ count: 100, startDate: '2024-12-30' }],
+  active_contributors: [{ count: 150, startDate: '2025-01-06' }],
+  active_organizations: [{ count: 100, startDate: '2024-12-30' }],
 };
 
 const formulaInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Count', pipeId: 'p1', sourceColumn: 'count' },
@@ -37,8 +37,8 @@ const formulaInstructions = (formula: string): PipeInstructions => ({
 
 const dateJoinInstructions = (formula: string): PipeInstructions => ({
   pipes: [
-    { id: 'p1', name: 'current', inputs: {} },
-    { id: 'p2', name: 'previous', inputs: {} },
+    { id: 'p1', name: 'active_contributors', inputs: {} },
+    { id: 'p2', name: 'active_organizations', inputs: {} },
   ],
   output: [
     { type: 'direct', name: 'Date', pipeId: 'p1', sourceColumn: 'startDate' },
@@ -55,7 +55,7 @@ const dateJoinInstructions = (formula: string): PipeInstructions => ({
 });
 
 const resultFor = async (formula: string, build = formulaInstructions) => {
-  const rows = await executePipeInstructions(build(formula));
+  const rows = await executePipeInstructions(build(formula), { project: 'kubernetes' });
   return rows[0]?.Result;
 };
 

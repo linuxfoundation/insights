@@ -5,6 +5,12 @@ import { ofetch } from 'ofetch';
 
 import { evaluateFormula } from './formula';
 import {
+  assertCopilotPipe,
+  CopilotPipeRejectedError,
+  type CopilotPipeScope,
+  fetchCopilotPipe,
+} from './pipe-guard';
+import {
   buildScopedCopilotSql,
   COPILOT_SQL_MAX_EXECUTION_SECONDS,
   COPILOT_SQL_ROW_LIMIT,
@@ -22,60 +28,25 @@ function computeFormulaColumn(
   return value;
 }
 
-// Function to execute a TinyBird pipe
-async function executeTinybirdPipe(
-  pipeName: string,
-  parameters: Record<string, any>,
-): Promise<any[]> {
-  const tinybirdBaseUrl =
-    process.env.NUXT_TINYBIRD_BASE_URL || 'https://api.us-west-2.aws.tinybird.co';
-  const tinybirdToken = process.env.NUXT_INSIGHTS_DATA_COPILOT_TINYBIRD_TOKEN;
-
-  if (!tinybirdToken) {
-    throw new Error('Tinybird token is not defined');
-  }
-
-  // Build query string from parameters
-  const params = new URLSearchParams(
-    Object.entries(parameters)
-      .filter(([_, value]) => value !== undefined && value !== null && value !== '')
-      .map(([key, value]) => [key, String(value)]),
-  ).toString();
-
-  const url = params
-    ? `${tinybirdBaseUrl}/v0/pipes/${pipeName}.json?${params}`
-    : `${tinybirdBaseUrl}/v0/pipes/${pipeName}.json`;
-
-  try {
-    const response = await ofetch(url, {
-      headers: {
-        Authorization: `Bearer ${tinybirdToken}`,
-      },
-    });
-
-    // TinyBird response format has data array
-    return response.data || [];
-  } catch (error) {
-    console.error(`Error executing TinyBird pipe ${pipeName}:`, error);
-    return [];
-  }
-}
-
 // Function to execute pipe instructions and combine results
 export async function executePipeInstructions(
   instructions: PipeInstructions,
-  bucketId?: number | null,
+  scope: CopilotPipeScope,
 ): Promise<any[]> {
-  // Execute the pipes according to the instructions
+  // Reject the whole plan before any request if it names a pipe outside the allow-list.
+  for (const pipeInstruction of instructions.pipes) assertCopilotPipe(pipeInstruction.name);
+
   const pipeResults: Record<string, any[]> = {};
 
-  // Execute each pipe with its inputs using TinyBird API
   for (const pipeInstruction of instructions.pipes) {
     try {
-      const inputs = bucketId ? { bucketId, ...pipeInstruction.inputs } : pipeInstruction.inputs;
-      const result = await executeTinybirdPipe(pipeInstruction.name, inputs);
-      pipeResults[pipeInstruction.id] = result;
+      pipeResults[pipeInstruction.id] = await fetchCopilotPipe(
+        pipeInstruction.name,
+        pipeInstruction.inputs,
+        scope,
+      );
     } catch (error) {
+      if (error instanceof CopilotPipeRejectedError) throw error;
       console.error(`Error executing pipe ${pipeInstruction.name}:`, error);
       pipeResults[pipeInstruction.id] = [];
     }

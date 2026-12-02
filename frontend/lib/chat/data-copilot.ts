@@ -14,6 +14,7 @@ import { TextToSqlAgent, PipeAgent, RouterAgent, AuditorAgent } from './agents';
 import { RouterDecisionAction, StreamDataStatus, StreamDataType } from './enums';
 import { executePipeInstructions, executeTextToSqlInstructions } from './instructions';
 import { MAX_CHAT_HISTORY_MESSAGES, MAX_CHAT_QUESTION_LENGTH } from './limits';
+import { assertCopilotPipe, buildCopilotPipeParams } from './pipe-guard';
 import type {
   AgentResponseCompleteParams,
   AuditorAgentInput,
@@ -62,6 +63,8 @@ export class DataCopilot {
 
   /** Tinybird bucketId for the current project — fetched once and reused across all pipe calls */
   private bucketId: number | null = null;
+  /** Validated slug of the project this chat runs on */
+  private projectSlug = '';
 
   /** Tinybird MCP server URL */
   private tbMcpUrl: string = '';
@@ -144,6 +147,33 @@ export class DataCopilot {
   private scopeQueryTools(segmentId: string): void {
     delete this.tbTools['explore_data'];
     delete this.tbTools['text_to_sql'];
+    delete this.tbTools['list_service_datasources'];
+    const callEndpoint = this.tbTools['call_endpoint'] as
+      | (TbTools[string] & { execute?: (input: unknown, options: unknown) => Promise<unknown> })
+      | undefined;
+    const callEndpointExecute = callEndpoint?.execute;
+    if (callEndpointExecute) {
+      // Same pipe allow-list, filters and server scope as executed pipe plans.
+      this.tbTools['call_endpoint'] = {
+        ...callEndpoint,
+        execute: async (
+          { endpoint_name, params, response_format }: Record<string, unknown>,
+          options: unknown,
+        ) => {
+          assertCopilotPipe(endpoint_name);
+          const scopedParams = buildCopilotPipeParams(endpoint_name, params, {
+            project: this.projectSlug,
+            bucketId: this.bucketId,
+          });
+          return callEndpointExecute(
+            { endpoint_name, params: scopedParams, response_format },
+            options,
+          );
+        },
+      };
+    } else {
+      delete this.tbTools['call_endpoint'];
+    }
     const executeQuery = this.tbTools['execute_query'];
     if (executeQuery) {
       this.tbTools['execute_query'] = {
@@ -821,6 +851,7 @@ export class DataCopilot {
   async streamingAgentRequestHandler({
     currentQuestion,
     segmentId,
+    projectSlug,
     projectName,
     pipe,
     parameters,
@@ -833,10 +864,8 @@ export class DataCopilot {
     const date = new Date().toISOString().slice(0, 10);
 
     // Fetch bucketId once upfront — required by all Tinybird pipes for data partitioning
-    const project = (parameters as any)?.project;
-    if (project) {
-      await this.fetchBucketId(project);
-    }
+    this.projectSlug = projectSlug;
+    await this.fetchBucketId(projectSlug);
 
     this.scopeQueryTools(segmentId ?? '');
 
@@ -1285,7 +1314,10 @@ export class DataCopilot {
     // Execute the pipes according to the instructions and combine results (don't stream data yet, auditor will do it)
     const pipeExecutionStart = Date.now();
     try {
-      const combinedData = await executePipeInstructions(pipeOutput.instructions, this.bucketId);
+      const combinedData = await executePipeInstructions(pipeOutput.instructions, {
+        project: this.projectSlug,
+        bucketId: this.bucketId,
+      });
       const pipeExecutionTime = (Date.now() - pipeExecutionStart) / 1000;
 
       // Track successful pipe execution step
