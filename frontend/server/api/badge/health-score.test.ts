@@ -52,4 +52,20 @@ describe('GET /api/badge/health-score', () => {
     mockFetchFromTinybird.mockResolvedValue({ data: [] });
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
   });
+
+  it.each([
+    ['a missing project', {}],
+    ['an empty project', { project: '' }],
+    ['a malformed project', { project: '../k8s' }],
+    ['a repeated project', { project: ['k8s', 'envoy'] }],
+  ])('rejects %s with 400 without querying Tinybird', async (_label, query) => {
+    vi.mocked(global.getQuery).mockReturnValueOnce(query);
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+    expect(mockFetchFromTinybird).not.toHaveBeenCalled();
+  });
+
+  it('passes a 400 from the Tinybird wrapper through instead of a 500', async () => {
+    mockFetchFromTinybird.mockRejectedValue({ statusCode: 400 });
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 400 });
+  });
 });

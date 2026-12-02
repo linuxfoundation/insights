@@ -3,11 +3,12 @@
 import { formatNumberShort } from '~/components/shared/utils/formatter';
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { logError } from '~~/server/utils/log';
+import { requireProjectSlug } from '~~/server/utils/project-slug';
 import type { ProjectTinybird } from '~~/types/project';
 
 export default defineEventHandler(async (event): Promise<void> => {
   const query = getQuery(event);
-  const project: string = query?.project as string;
+  const project = requireProjectSlug(query?.project);
 
   try {
     const res = await fetchFromTinybird<ProjectTinybird[]>('/v0/pipes/projects_list.json', {
@@ -23,12 +24,8 @@ export default defineEventHandler(async (event): Promise<void> => {
 
     return sendRedirect(event, url, 302);
   } catch (error: unknown) {
-    if (
-      error &&
-      typeof error === 'object' &&
-      'statusCode' in error &&
-      (error as { statusCode?: number }).statusCode === 404
-    ) {
+    const status = (error as { statusCode?: number } | null)?.statusCode ?? 0;
+    if (status >= 400 && status < 500) {
       throw error;
     }
     logError('badge/contributors', 'Failed to fetch contributors badge', error);
