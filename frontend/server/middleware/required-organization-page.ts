@@ -28,7 +28,7 @@ const slugFromPath = (rest: string): string => {
   }
 };
 
-// Runs before the route cache, so an unknown company slug gets a 404 instead of a cached empty answer.
+// Sorts after rate-limiter.ts; 404s an unknown company before the route cache stores it.
 export default defineEventHandler(async (event) => {
   if (!event.path.startsWith(PREFIX)) {
     return;

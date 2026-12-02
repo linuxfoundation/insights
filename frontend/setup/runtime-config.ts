@@ -3,6 +3,7 @@
 
 import { fileURLToPath } from 'node:url';
 
+import { DEFAULT_REDIS_CACHE_MAX_BYTES } from '../server/utils/redis-cache-budget';
 import rateLimiter from './rate-limiter';
 
 const isProduction = process.env.NUXT_APP_ENV === 'production';
@@ -15,7 +16,7 @@ export default {
   highlightedIds: '',
   redisUrl: '',
   // Route-cache writes stop above this Redis used_memory, leaving room for auth and rate-limit keys.
-  redisCacheMaxBytes: 8 * 1024 ** 3,
+  redisCacheMaxBytes: DEFAULT_REDIS_CACHE_MAX_BYTES,
   githubApiToken: '',
   githubAppId: '',
   githubAppInstallationId: '',

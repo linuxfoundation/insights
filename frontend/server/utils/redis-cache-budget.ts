@@ -5,6 +5,7 @@ import type { Driver } from 'unstorage';
 // Fits the largest route-cached response, the multi-MB projects sitemap source.
 export const MAX_CACHE_ENTRY_BYTES = 8 * 1024 ** 2;
 const MEMORY_CHECK_INTERVAL_MS = 10_000;
+export const DEFAULT_REDIS_CACHE_MAX_BYTES = 8 * 1024 ** 3;
 
 interface RedisInfo {
   info(section: string): Promise<string>;
@@ -45,7 +46,9 @@ export function withCacheBudget(driver: Driver, budget: CacheBudget): Driver {
     ...driver,
     async setItem(key, value, options) {
       if (budget.isCacheKey(key)) {
-        if (Buffer.byteLength(value) > MAX_CACHE_ENTRY_BYTES || !(await memoryHasRoom())) return;
+        if (Buffer.byteLength(value) > MAX_CACHE_ENTRY_BYTES) return;
+        // Over budget, refreshes of existing entries still land so stale-while-revalidate keeps working.
+        if (!(await memoryHasRoom()) && !(await driver.hasItem(key, {}))) return;
       }
       return setItem(key, value, options);
     },

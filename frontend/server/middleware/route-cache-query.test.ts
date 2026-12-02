@@ -1,117 +1,173 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import type { H3Event } from 'h3';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
-global.defineEventHandler = vi.fn((handler) => handler) as never;
+import { createStorage } from 'unstorage';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-let handler: (event: H3Event) => void;
+import { ROUTE_QUERIES, type ReadQuery } from '~~/server/utils/route-cache-queries';
 
-beforeAll(async () => {
-  handler = (await import('./route-cache-query')).default as never;
+const nitroDir = path.dirname(
+  createRequire(createRequire(import.meta.url).resolve('nuxt/package.json')).resolve(
+    'nitropack/package.json',
+  ),
+);
+const internal = path.join(nitroDir, 'dist/runtime/internal');
+const storage = createStorage();
+
+let server: Server;
+let baseUrl: string;
+const seen: unknown[] = [];
+
+const get = (url: string) => fetch(`${baseUrl}${url}`);
+
+describe('route cache query middleware with the real Nitro cache', () => {
+  beforeAll(async () => {
+    vi.doMock(path.join(internal, 'storage.mjs'), () => ({ useStorage: () => storage }));
+    vi.doMock(path.join(internal, 'app.mjs'), () => ({
+      useNitroApp: () => ({ captureError: () => {}, localFetch: fetch }),
+    }));
+    const h3 = await import(createRequire(path.join(nitroDir, 'package.json')).resolve('h3'));
+    vi.stubGlobal('defineEventHandler', h3.defineEventHandler);
+    vi.stubGlobal('getQuery', h3.getQuery);
+    vi.stubGlobal('createError', h3.createError);
+    const { defineCachedEventHandler } = await import(path.join(internal, 'cache.mjs'));
+    const { default: middleware } = await import('./route-cache-query');
+
+    const handler = defineCachedEventHandler(
+      h3.defineEventHandler((event: Parameters<typeof h3.getQuery>[0]) => {
+        const query = h3.getQuery(event);
+        seen.push(query);
+        return { query };
+      }),
+      { group: 'nitro/routes', maxAge: 60 },
+    );
+    const router = h3.createRouter();
+    router.get('/api/search', handler);
+    router.get('/api/leaderboard/:type', handler);
+    const app = h3.createApp();
+    app.use(middleware);
+    app.use(router.handler);
+    server = createServer(h3.toNodeListener(app));
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    baseUrl = `http://localhost:${(server.address() as { port: number }).port}`;
+  });
+
+  afterAll(() => server.close());
+
+  beforeEach(async () => {
+    await storage.clear();
+    seen.length = 0;
+  });
+
+  it('stores one entry for requests that differ only in parameters the handler ignores', async () => {
+    for (const url of [
+      '/api/search?query=kube&junk=1',
+      '/api/search?junk=2&query=kube',
+      '/api/search/?query=kube&x=y',
+      '/api/%73earch?query=kube',
+    ]) {
+      expect((await get(url)).status, url).toBe(200);
+    }
+
+    expect(await storage.getKeys()).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('keys clamped page sizes together', async () => {
+    await get('/api/leaderboard/stars?pageSize=100000');
+    await get('/api/leaderboard/stars?pageSize=100&z=1');
+
+    expect(await storage.getKeys()).toHaveLength(1);
+  });
+
+  it('rejects a repeated single-value parameter instead of caching it under another key', async () => {
+    const res = await get('/api/search?query=kube&query=zzz');
+
+    expect(res.status).toBe(400);
+    expect(seen).toHaveLength(0);
+    expect(await storage.getKeys()).toEqual([]);
+  });
+
+  it('keeps requests the handler answers differently apart', async () => {
+    await get('/api/search?query=kube');
+    await get('/api/search?query=linux');
+
+    expect(await storage.getKeys()).toHaveLength(2);
+  });
 });
 
-type FakeEvent = {
-  method: string;
-  path: string;
-  _path?: string;
-  node: { req: Record<string, string> };
-};
+describe('route cache query specs', () => {
+  const apiDir = path.join(__dirname, '../api');
+  const walk = (dir: string): string[] =>
+    readdirSync(dir).flatMap((entry) => {
+      const full = path.join(dir, entry);
+      return statSync(full).isDirectory() ? walk(full) : [full];
+    });
+  // Uncached or POST-only areas, which keep their raw keys.
+  const uncached =
+    /^(auth|chat|collection|community|security|health|events|docs-readiness)\/|^image-proxy\.|^project\/(index|collections\.get)\.ts$|^repository\/|^project\/\[slug\]\/security\/vulnerabilities|^report\/(index|docs-url-correction)/;
+  const queryReaders = [
+    'getWidgetScope',
+    'getBooleanQueryParam',
+    'parsePaginationQuery',
+    'parseLimitOffsetQuery',
+    'parseCncfCountryFilter',
+    'parseCappedInteger',
+  ];
 
-const canonical = (url: string, method = 'GET') => {
-  const event: FakeEvent = { method, path: url, node: { req: { url, originalUrl: url } } };
-  handler(event as unknown as H3Event);
-  expect(event.node.req.originalUrl).toBe(event.node.req.url);
-  return event.node.req.url;
-};
-
-describe('route cache query middleware', () => {
-  it('drops query parameters a handler never reads', () => {
-    expect(canonical('/api/seo/sitemap/projects?junk=1&x=2')).toBe('/api/seo/sitemap/projects');
-    expect(canonical('/api/search?query=kube&cachebust=123')).toBe('/api/search?query=kube');
-  });
-
-  it('gives reordered and repeated parameters one key', () => {
-    const a = canonical('/api/category?type=horizontal&search=ai&search=ml');
-    const b = canonical('/api/category?search=ai&type=horizontal');
-    expect(a).toBe(b);
-  });
-
-  it('keeps list parameters, without duplicates', () => {
-    expect(canonical('/api/organization/metrics?slugs=b&slugs=a&slugs=b')).toBe(
-      '/api/organization/metrics?slugs=b&slugs=a',
+  const derive = (source: string): ReadQuery => {
+    const keys = new Set([...source.matchAll(/query\??\.(\w+)/g)].map((m) => m[1]!));
+    for (const m of source.matchAll(/getBooleanQueryParam\(query,\s*'(\w+)'/g)) keys.add(m[1]!);
+    if (source.includes('getWidgetScope(query)')) {
+      ['project', 'collectionSlug'].forEach((k) => keys.add(k));
+    }
+    if (source.includes('parseCncfCountryFilter(')) {
+      ['countryCode', 'startDate', 'endDate'].forEach((k) => keys.add(k));
+    }
+    const lists = [
+      ...new Set([...source.matchAll(/Array\.isArray\(query\??\.(\w+)\)/g)].map((m) => m[1]!)),
+    ];
+    const pg = source.match(
+      /parsePaginationQuery\(query,\s*\{\s*defaultPageSize:\s*(\d+),\s*maxPageSize:\s*(\d+)/,
     );
-  });
-
-  it('maps out-of-range page sizes to the capped value', () => {
-    expect(canonical('/api/leaderboard/stars?pageSize=100000&page=-4')).toBe(
-      canonical('/api/leaderboard/stars?pageSize=100&page=0'),
+    const lo = source.match(
+      /parseLimitOffsetQuery\(query,\s*\{\s*defaultLimit:\s*(\d+),\s*maxLimit:\s*(\d+)/,
     );
-  });
-
-  it('keeps a parameter whose presence the handler checks', () => {
-    expect(canonical('/api/ossindex/collections?categorySlug=ai')).toBe(
-      '/api/ossindex/collections?categorySlug=ai',
-    );
-    expect(canonical('/api/ossindex/collections?categorySlug=ai&page=1')).toBe(
-      '/api/ossindex/collections?categorySlug=ai&page=1',
-    );
-  });
-
-  it('keeps only the slug path for company page routes', () => {
-    expect(canonical('/api/organization-page/google/kpis?a=1')).toBe(
-      '/api/organization-page/google/kpis',
-    );
-    expect(canonical('/api/organization-page/google/projects?offset=20&z=1')).toBe(
-      '/api/organization-page/google/projects?offset=20',
-    );
-  });
-
-  it('leaves other routes and methods untouched', () => {
-    expect(canonical('/api/project?search=a&junk=1')).toBe('/api/project?search=a&junk=1');
-    expect(canonical('/api/search?query=a&junk=1', 'POST')).toBe('/api/search?query=a&junk=1');
-  });
-
-  it('allows every query parameter the covered handlers read', async () => {
-    const { readdirSync, readFileSync, statSync } = await import('node:fs');
-    const path = await import('node:path');
-    const { ROUTES } = await import('./route-cache-query');
-    const apiDir = path.join(__dirname, '../api');
-    const walk = (dir: string): string[] =>
-      readdirSync(dir).flatMap((entry) => {
-        const full = path.join(dir, entry);
-        return statSync(full).isDirectory() ? walk(full) : [full];
-      });
-    const helperKeys: Record<string, string[]> = {
-      parsePaginationQuery: ['page', 'pageSize'],
-      parseCncfCountryFilter: ['countryCode', 'startDate', 'endDate'],
+    if (pg) ['page', 'pageSize'].forEach((k) => keys.delete(k));
+    if (lo) ['limit', 'offset'].forEach((k) => keys.delete(k));
+    lists.forEach((k) => keys.delete(k));
+    return {
+      ...(keys.size ? { keys: [...keys].sort() } : {}),
+      ...(lists.length ? { lists: lists.sort() } : {}),
+      ...(pg ? { pagination: [Number(pg[1]), Number(pg[2])] as [number, number] } : {}),
+      ...(lo ? { limitOffset: [Number(lo[1]), Number(lo[2])] as [number, number] } : {}),
     };
+  };
 
-    let covered = 0;
+  it('match exactly what every route-cached GET handler reads', () => {
+    const derived: Record<string, ReadQuery> = {};
     for (const file of walk(apiDir).filter((f) => f.endsWith('.ts') && !f.includes('.test.'))) {
+      const rel = path.relative(apiDir, file);
+      if (/\.(post|put|patch|delete)\.ts$/.test(rel) || uncached.test(rel)) continue;
+      const source = readFileSync(file, 'utf-8');
+      // Reads the derivation can't see would be left out of the key.
+      expect(source, rel).not.toMatch(/const \{[^}]*\} = (getQuery|query)\b/);
+      for (const m of source.matchAll(/(\w+)\(query[,)]/g)) {
+        expect(queryReaders, `${rel} passes query to ${m[1]}`).toContain(m[1]);
+      }
       const route =
         '/api/' +
-        path
-          .relative(apiDir, file)
+        rel
           .replace(/(\.get)?\.ts$/, '')
           .replace(/(^|\/)index$/, '')
-          .replace(/\[\w+\]/g, 'x');
-      const spec = ROUTES.find(([pattern]) => pattern.test(route))?.[1];
-      if (!spec) continue;
-      covered++;
-
-      const source = readFileSync(file, 'utf-8');
-      const read = [
-        ...[...source.matchAll(/query\??\.(\w+)/g)].map((m) => m[1]!),
-        ...Object.entries(helperKeys).flatMap(([fn, keys]) => (source.includes(fn) ? keys : [])),
-      ];
-      const allowed = [
-        ...(spec.keys ?? []),
-        ...(spec.lists ?? []),
-        ...(spec.pagination ? ['page', 'pageSize'] : []),
-      ];
-      for (const key of read) expect(allowed, `${route} reads ${key}`).toContain(key);
+          .replace(/\[(\w+)\]/g, ':$1');
+      derived[route] = derive(source);
     }
-    expect(covered).toBeGreaterThan(40);
+
+    expect(ROUTE_QUERIES).toEqual(derived);
   });
 });

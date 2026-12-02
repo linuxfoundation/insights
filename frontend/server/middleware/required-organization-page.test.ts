@@ -22,7 +22,7 @@ global.defineCachedFunction = vi.fn((fn, options) => {
 let handler: (event: H3Event) => Promise<void>;
 
 beforeAll(async () => {
-  handler = (await import('./organization-page-exists')).default as never;
+  handler = (await import('./required-organization-page')).default as never;
 });
 
 beforeEach(() => {

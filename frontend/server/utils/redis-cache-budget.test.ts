@@ -9,7 +9,14 @@ let usedMemory = 0;
 let clock = 0;
 const info = vi.fn(async () => `# Memory\r\nused_memory:${usedMemory}\r\nused_memory_human:1M\r\n`);
 const setItem = vi.fn();
-const driver = { name: 'redis', setItem, getInstance: () => ({ info }) } as unknown as Driver;
+const existing = new Set<string>();
+const hasItem = vi.fn(async (key: string) => existing.has(key));
+const driver = {
+  name: 'redis',
+  setItem,
+  hasItem,
+  getInstance: () => ({ info }),
+} as unknown as Driver;
 
 const budgeted = () =>
   withCacheBudget(driver, {
@@ -24,6 +31,7 @@ describe('withCacheBudget', () => {
     clock = 0;
     info.mockClear();
     setItem.mockClear();
+    existing.clear();
   });
 
   it('writes cache entries while redis is under budget', async () => {
@@ -70,5 +78,17 @@ describe('withCacheBudget', () => {
     await budgeted().setItem!('nitro:routes:a', 'body', {});
 
     expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('still refreshes an existing entry over budget', async () => {
+    usedMemory = 5000;
+    existing.add('nitro:routes:hot');
+    const storage = budgeted();
+
+    await storage.setItem!('nitro:routes:hot', 'fresh', {});
+    await storage.setItem!('nitro:routes:new', 'body', {});
+
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(setItem).toHaveBeenCalledWith('nitro:routes:hot', 'fresh', {});
   });
 });
