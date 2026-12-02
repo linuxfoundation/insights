@@ -55,7 +55,7 @@ export async function consumeChatQuota(
 export async function enforceChatQuota(
   event: H3Event,
   route: keyof typeof CHAT_QUOTAS,
-  limitMessage = 'Copilot request limit reached.',
+  { limitMessage = 'Copilot request limit reached.', failClosed = false } = {},
 ): Promise<void> {
   const config = useRuntimeConfig();
   const user = event.context.user as { sub?: string; email?: string } | undefined;
@@ -77,6 +77,9 @@ export async function enforceChatQuota(
   } catch (error) {
     // Same as the rate limiter: a Redis outage must not take the copilot down.
     console.error('Chat quota error:', error);
+    if (failClosed) {
+      throw createError({ statusCode: 503, statusMessage: 'Request limit check is unavailable' });
+    }
     return;
   }
 

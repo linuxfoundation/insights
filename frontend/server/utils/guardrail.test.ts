@@ -75,7 +75,11 @@ describe('checkGuardrails limits', () => {
     mockEnforceQuota.mockRejectedValue({ statusCode: 429 });
 
     await expect(checkGuardrails(event, fields)).rejects.toMatchObject({ statusCode: 429 });
-    expect(mockEnforceQuota).toHaveBeenCalledWith(event, 'moderation', expect.any(String));
+    expect(mockEnforceQuota).toHaveBeenCalledWith(
+      event,
+      'moderation',
+      expect.objectContaining({ failClosed: true }),
+    );
     expect(mockSend).not.toHaveBeenCalled();
   });
 
@@ -93,6 +97,7 @@ describe('checkGuardrails limits', () => {
     await vi.waitFor(() => expect(mockSend).toHaveBeenCalledTimes(MAX_CONCURRENT_MODERATIONS));
 
     await expect(checkGuardrails(event, fields)).rejects.toMatchObject({ statusCode: 503 });
+    expect(mockEnforceQuota).toHaveBeenCalledTimes(MAX_CONCURRENT_MODERATIONS);
 
     release();
     await Promise.all(running);

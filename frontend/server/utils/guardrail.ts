@@ -89,8 +89,6 @@ export async function checkGuardrails(
     return { blocked: false };
   }
 
-  await enforceChatQuota(event, 'moderation', 'Too many collection updates.');
-
   if (inFlight >= MAX_CONCURRENT_MODERATIONS) {
     throw createError({
       statusCode: 503,
@@ -100,6 +98,11 @@ export async function checkGuardrails(
 
   inFlight++;
   try {
+    // Paid calls stay bounded per user even while Redis is down.
+    await enforceChatQuota(event, 'moderation', {
+      limitMessage: 'Too many collection updates.',
+      failClosed: true,
+    });
     return await moderate(
       getClient(region, accessKeyId, secretAccessKey),
       wordFilterGuardrailId,

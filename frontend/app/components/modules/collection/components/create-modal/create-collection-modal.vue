@@ -234,7 +234,11 @@ const createCollection = async () => {
     emit('created', form.value);
     isModalOpen.value = false;
   } catch (error: unknown) {
-    const fetchError = error as { statusCode?: number; statusMessage?: string; data?: { field?: string } };
+    const fetchError = error as {
+      statusCode?: number;
+      statusMessage?: string;
+      data?: { field?: string; message?: string };
+    };
 
     if (fetchError.statusCode === 422) {
       // Guardrail violation - navigate back to details step
@@ -246,6 +250,8 @@ const createCollection = async () => {
     } else if (fetchError.statusCode === 409) {
       step.value = 0;
       showToast('A collection with this name already exists.', ToastTypesEnum.negative);
+    } else if (fetchError.statusCode === 429 || fetchError.statusCode === 503) {
+      showToast(fetchError.data?.message || fetchError.statusMessage || 'Please try again.', ToastTypesEnum.negative);
     } else {
       const message = error instanceof Error ? error.message : 'Failed to create collection';
       showToast(message, ToastTypesEnum.negative);
