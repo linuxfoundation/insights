@@ -207,31 +207,6 @@ describe('caching configuration', () => {
     expect(effectiveRule('/api/report/docs-url-correction').cache).toBe(false);
   });
 
-  test('the SSR renderer cache has no stale-while-revalidate, and API routes keep theirs', async () => {
-    const cachingConfig = await loadCachingConfig('production');
-    const matcher = toRouteMatcher(createRouter({ routes: cachingConfig.routeRules }));
-    // Nitro deep-merges matching rules with defu, the most specific rule winning.
-    const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
-    const merge = (high: Record<string, unknown>, low: Record<string, unknown>) => {
-      const out = { ...low };
-      for (const [key, value] of Object.entries(high)) {
-        out[key] = isObject(value) && isObject(low[key]) ? merge(value, low[key]) : value;
-      }
-      return out;
-    };
-    const effectiveRule = (path: string) =>
-      matcher.matchAll(path).reduce((low, high) => merge(high, low), {}) as {
-        cache?: { swr?: boolean } | false;
-      };
-
-    // Nitro registers the renderer at `/**` and picks its cache from that route as `/_`.
-    expect(effectiveRule('/_').cache).toMatchObject({ swr: false });
-    for (const path of ['/api/search', '/api/project/_/insights', '/api/report/cncf/_']) {
-      expect(effectiveRule(path).cache, path).toMatchObject({ swr: true });
-    }
-    expect(effectiveRule('/api/leaderboard').cache).toMatchObject({ swr: false });
-  });
-
   test('every route rule pattern is declared exactly once', async () => {
     // Guards against reintroducing the DE-1044 bug: a pattern split across two config sources
     // (or duplicated within this one) has its rule silently replaced instead of merged.

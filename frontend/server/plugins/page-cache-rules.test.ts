@@ -5,7 +5,7 @@ import { createRouter, toRouteMatcher } from 'radix3';
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 
 type RenderResponseHook = (
-  response: { headers: Record<string, string> },
+  response: { headers: Record<string, string>; statusCode?: number },
   ctx: { event: { path: string } },
 ) => void;
 
@@ -15,8 +15,8 @@ let effectiveRule: (path: string) => { cache?: unknown };
 vi.stubGlobal('defineNitroPlugin', (plugin: (app: unknown) => void) => plugin);
 mockNuxtImport('getRouteRules', () => (event: { path: string }) => effectiveRule(event.path));
 
-const render = (path: string) => {
-  const response = { headers: {} as Record<string, string> };
+const render = (path: string, statusCode?: number) => {
+  const response = { headers: {} as Record<string, string>, statusCode };
   hook(response, { event: { path } });
   return response.headers['cache-control'];
 };
@@ -37,16 +37,20 @@ describe('page cache rules plugin', () => {
       '/collection',
       '/collection/details/some-collection',
       '/collection/details/some-collection/_payload.json',
-      '/project/kubernetes',
-      '/project/kubernetes/contributors',
+      '/docs/api',
     ]) {
       expect(render(path), path).toBe('no-store');
     }
   });
 
   it('leaves cached pages to the renderer cache', () => {
-    for (const path of ['/', '/leaderboards', '/open-source-index', '/company/google']) {
+    for (const path of ['/', '/leaderboards', '/project/kubernetes', '/company/google']) {
       expect(render(path), path).toBeUndefined();
     }
+  });
+
+  it('marks error renders no-store so Nitro drops the stale cached page', () => {
+    expect(render('/company/blocked-org', 404)).toBe('no-store');
+    expect(render('/project/removed', 500)).toBe('no-store');
   });
 });
