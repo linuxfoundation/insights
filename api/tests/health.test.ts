@@ -249,6 +249,35 @@ describe('queryCm', () => {
     expect(cmSlotsInUse('heavy')).toBe(0);
   });
 
+  it('answers 503 and logs a warning once a caller fills its queue', async () => {
+    stubCmEnv();
+    const distribution = vi.spyOn(tracer.dogstatsd, 'distribution');
+    let finish!: () => void;
+    const slow = new Promise<{ rows: unknown[] }>((done) => {
+      finish = () => done({ rows: [] });
+    });
+    pg.query.mockReturnValue(slow);
+    const warn = vi.fn();
+    const error = vi.fn();
+    const flooding = { log: { warn, error }, username: 'flooding' } as never;
+
+    // 2 running and 10 waiting fill the caller's share; the next one is refused.
+    const held = Array.from({ length: 12 }, () => queryCm(flooding, 'slow', [], 'test'));
+    await expect(queryCm(flooding, 'slow', [], 'test')).rejects.toBeInstanceOf(
+      UpstreamUnavailableError,
+    );
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(error).not.toHaveBeenCalled();
+    expect(distribution.mock.calls.at(-1)?.[2]).toEqual({
+      query_name: 'test',
+      outcome: 'rejected',
+    });
+    finish();
+    await Promise.all(held);
+    distribution.mockRestore();
+  });
+
   it('turns a driver failure into a 503', async () => {
     stubCmEnv();
     pg.query.mockRejectedValue(new Error('relation "collections" does not exist'));
