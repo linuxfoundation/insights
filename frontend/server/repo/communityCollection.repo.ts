@@ -135,16 +135,12 @@ export class CommunityCollectionRepository {
       const values: unknown[] = [];
       let paramIndex = 1;
 
-      // An unchanged name keeps its slug, so a suffixed collection's URL survives other edits.
+      // A rename keeps the slug: a released slug would still map to these members downstream.
       if (collectionData.name !== undefined && collectionData.name !== current.name) {
         await this.assertNameNotCurated(client, collectionData.name);
 
         fields.push(`name = $${paramIndex}`);
         values.push(collectionData.name);
-        paramIndex++;
-
-        fields.push(`slug = $${paramIndex}`);
-        values.push(await this.availableSlug(client, collectionData.name, id));
         paramIndex++;
       }
 
@@ -605,19 +601,13 @@ export class CommunityCollectionRepository {
   }
 
   // Suffixes a taken slug instead of failing, so the response doesn't depend on hidden collections.
-  private async availableSlug(
-    client: PoolClient,
-    name: string,
-    collectionId: string | null = null,
-  ): Promise<string> {
-    const slug = generateSlug(name);
-    const taken = await client.query(
-      `SELECT 1 FROM collections
-       WHERE slug = $1 AND "deletedAt" IS NULL AND id IS DISTINCT FROM $2::uuid
-       LIMIT 1`,
-      [slug, collectionId],
-    );
-    return taken.rows.length > 0 ? `${slug}-${randomBytes(3).toString('hex')}` : slug;
+  // Deleted rows count too: Tinybird keeps mapping a slug to its old members after it is freed.
+  private async availableSlug(client: PoolClient, name: string): Promise<string> {
+    const base = generateSlug(name);
+    for (let slug = base; ; slug = `${base}-${randomBytes(3).toString('hex')}`) {
+      const taken = await client.query(`SELECT 1 FROM collections WHERE slug = $1 LIMIT 1`, [slug]);
+      if (taken.rows.length === 0) return slug;
+    }
   }
 
   // Unlocked read of the owner's row, so slow work can run before update() takes the lock.
