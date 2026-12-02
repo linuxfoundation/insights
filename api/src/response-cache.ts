@@ -89,6 +89,10 @@ local entry, ttl, now, size = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), ton
 local tierBudget, callerBudget, maxWork, caller = tonumber(ARGV[5]), tonumber(ARGV[6]), tonumber(ARGV[7]), ARGV[8]
 
 local function ownerIndex(owner) return tierIndex .. ':' .. owner end
+local function parse(info)
+  local bytes, owner = string.match(info, '^(%d+):(.*)$')
+  return tonumber(bytes), owner
+end
 local function used(field)
   local value = tonumber(redis.call('HGET', meta, field) or '0')
   if value < 0 then
@@ -106,11 +110,11 @@ local function forget(key, delete)
   redis.call('ZREM', tierIndex, key)
   local info = redis.call('HGET', meta, key)
   if info then
-    local bytes, owner = string.match(info, '^(%d+):(.*)$')
-    adjust('bytes', -tonumber(bytes))
+    local bytes, owner = parse(info)
+    adjust('bytes', -bytes)
     if owner ~= '' then
       redis.call('ZREM', ownerIndex(owner), key)
-      adjust('bytes:' .. owner, -tonumber(bytes))
+      adjust('bytes:' .. owner, -bytes)
     end
     redis.call('HDEL', meta, key)
   end
@@ -123,43 +127,66 @@ for _, key in ipairs(redis.call('ZRANGEBYSCORE', tierIndex, '-inf', now, 'LIMIT'
   forget(key, false)
 end
 
--- A key stored again replaces its earlier copy and that copy's count.
-if redis.call('HEXISTS', meta, entryKey) == 1 then forget(entryKey, true) end
-
 if size > tierBudget or (caller ~= '' and size > callerBudget) then return -1 end
 
--- The oldest entries of an index that free enough room, or nil when more than maxWork would.
-local function oldest(index, field, budget)
-  local need = used(field) + size - budget
-  if need <= 0 then return {} end
-  local keys = redis.call('ZRANGE', index, 0, maxWork - 1)
-  if #keys == 0 then
-    redis.call('HDEL', meta, field)
-    return {}
+-- Victims are all chosen before anything is deleted, so a skipped write leaves the cache as it was.
+local victims, chosen = {}, {}
+local freedTier, freedCaller, scanned = 0, 0, 0
+local function free(key)
+  local info = redis.call('HGET', meta, key)
+  if info then
+    local bytes, owner = parse(info)
+    freedTier = freedTier + bytes
+    if caller ~= '' and owner == caller then freedCaller = freedCaller + bytes end
   end
-  local picked, freed = {}, 0
-  for _, key in ipairs(keys) do
-    picked[#picked + 1] = key
-    freed = freed + tonumber(string.match(redis.call('HGET', meta, key) or '0:', '^(%d+):'))
-    if freed >= need then return picked end
+  chosen[key] = true
+end
+-- A key stored again frees its earlier copy's count.
+local previous = redis.call('HEXISTS', meta, entryKey) == 1
+if previous then free(entryKey) end
+
+local function plan(index, field, budget, own)
+  local function need()
+    return used(field) + size - budget - (own and freedCaller or freedTier)
   end
-  return nil
+  local start = 0
+  while need() > 0 do
+    local keys = redis.call('ZRANGE', index, start, start + maxWork - 1)
+    if #keys == 0 then
+      -- Nothing left to evict, so the count has drifted; it restarts from what is indexed.
+      redis.call('HDEL', meta, field)
+      return need() <= 0
+    end
+    local removed = 0
+    for _, key in ipairs(keys) do
+      scanned = scanned + 1
+      if scanned > 2 * maxWork then return false end
+      local info, owner = redis.call('HGET', meta, key), nil
+      if info then
+        local _
+        _, owner = parse(info)
+      end
+      if own and owner ~= caller then
+        -- Left from a lost hash, or the key now belongs to someone else.
+        redis.call('ZREM', index, key)
+        removed = removed + 1
+      elseif not chosen[key] then
+        if #victims >= maxWork then return false end
+        victims[#victims + 1] = key
+        free(key)
+        if need() <= 0 then return true end
+      end
+    end
+    start = start + #keys - removed
+  end
+  return true
 end
 
-local evicted = 0
-local function evict(keys)
-  for _, key in ipairs(keys) do forget(key, true) end
-  evicted = evicted + #keys
-end
+if caller ~= '' and not plan(ownerIndex(caller), 'bytes:' .. caller, callerBudget, true) then return -1 end
+if not plan(tierIndex, 'bytes', tierBudget, false) then return -1 end
 
-if caller ~= '' then
-  local keys = oldest(ownerIndex(caller), 'bytes:' .. caller, callerBudget)
-  if keys == nil then return -1 end
-  evict(keys)
-end
-local keys = oldest(tierIndex, 'bytes', tierBudget)
-if keys == nil then return -1 end
-evict(keys)
+for _, key in ipairs(victims) do forget(key, true) end
+if previous then forget(entryKey, false) end
 
 local expiry, lifetime = now + ttl * 1000, ttl * 1000
 redis.call('SET', entryKey, entry, 'EX', ttl)
@@ -173,7 +200,7 @@ if caller ~= '' then
   redis.call('HINCRBY', meta, 'bytes:' .. caller, size)
   redis.call('PEXPIRE', ownerIndex(caller), lifetime)
 end
-return evicted
+return #victims
 `;
 
 const tierKey = (ttl: number) => `insights-api:cache-index:${ttl}`;

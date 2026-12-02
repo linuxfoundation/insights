@@ -120,6 +120,44 @@ describe.skipIf(!url)('cache store script', () => {
     expect(await redis.get('big')).toBeNull();
   });
 
+  it("keeps a caller's own entries when the tier would then need too many evictions", async () => {
+    await store('a', 1000, 'alice', now);
+    for (let i = 0; i < 300; i++) {
+      await store(`b${i}`, 1000, 'bob', now + 1 + i);
+    }
+    await redis.hSet(meta, {
+      bytes: String(CACHE_BUDGET_BYTES),
+      'bytes:alice': String(CALLER_BUDGET_BYTES),
+    });
+
+    expect(await store('big', 300_000, 'alice', now + 400)).toEqual({ stored: false, evicted: 0 });
+    expect(await redis.get('a')).not.toBeNull();
+    expect(await redis.zCard(index)).toBe(301);
+  });
+
+  it('keeps the earlier copy of a key when its replacement is skipped', async () => {
+    await store('k', 1000, 'alice', now);
+    for (let i = 0; i < 300; i++) {
+      await store(`b${i}`, 1000, 'bob', now + 1 + i);
+    }
+    await redis.hSet(meta, 'bytes', String(CACHE_BUDGET_BYTES));
+
+    expect(await store('k', 300_000, 'alice', now + 400)).toEqual({ stored: false, evicted: 0 });
+    expect(await redis.get('k')).toBe(body('k', 1000));
+  });
+
+  it('skips caller-index members that now belong to someone else', async () => {
+    await store('k', 1000, 'alice', now);
+    await redis.del(meta);
+    await store('k', 1000, 'bob', now + 1);
+    await redis.hSet(meta, 'bytes:alice', String(CALLER_BUDGET_BYTES));
+
+    expect(await store('m', 1000, 'alice', now + 2)).toEqual({ stored: true, evicted: 0 });
+    expect(await redis.get('k')).toBe(body('k', 1000));
+    expect(await redis.zRange(`${index}:alice`, 0, -1)).toEqual(['m']);
+    expect(await used('bytes:bob')).toBe(1000);
+  });
+
   it('skips an entry larger than the caller share without evicting anything', async () => {
     await store('a', 1000, 'alice');
 
