@@ -5,15 +5,13 @@ import { DateTime } from 'luxon';
 import { formatNumberShort } from '~/components/shared/utils/formatter';
 import type { TinybirdActiveContributorsSummary } from '~~/server/data/tinybird/responses.types';
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { cachedBadgeLookup, parseBadgeRepos } from '~~/server/utils/badge';
 import { logError } from '~~/server/utils/log';
 import { requireProjectSlug } from '~~/server/utils/project-slug';
 
-export default defineEventHandler(async (event): Promise<void> => {
-  const query = getQuery(event);
-  const project = requireProjectSlug(query?.project);
-  const repos: string[] = (query?.repos as string)?.split(',') || undefined;
-
-  try {
+const lookup = cachedBadgeLookup(
+  'active-contributors',
+  async (project: string, repos?: string[]) => {
     // Same pipe, filters and 365-day window as the share preview of this badge (active-contributor-badge.vue).
     const now = DateTime.utc();
     const res = await fetchFromTinybird<TinybirdActiveContributorsSummary>(
@@ -27,10 +25,21 @@ export default defineEventHandler(async (event): Promise<void> => {
         endDate: now,
       },
     );
-    if (!res.data || res.data.length === 0) {
+    return res.data?.[0] ?? null;
+  },
+);
+
+export default defineEventHandler(async (event): Promise<void> => {
+  const query = getQuery(event);
+  const project = requireProjectSlug(query?.project);
+  const repos = parseBadgeRepos(query?.repos);
+
+  try {
+    const row = await lookup(project, repos);
+    if (!row) {
       throw createError({ statusCode: 404, statusMessage: 'Project not found' });
     }
-    const activeContributors = res.data[0].contributorCount;
+    const activeContributors = row.contributorCount;
     const label = encodeURIComponent('Active contributors (1Y)');
     const message = encodeURIComponent(formatNumberShort(activeContributors || 0));
     const url = `https://img.shields.io/static/v1?label=${label}&message=${message}&color=0094FF&logo=linuxfoundation&logoColor=white&style=flat`;
