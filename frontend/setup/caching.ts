@@ -131,7 +131,6 @@ export default {
           '/api/ossindex': { cache: { maxAge: longCache, base: 'redis' } },
           '/leaderboard': { cache: { maxAge: longCache, base: 'redis' } },
           '/leaderboard/**': { cache: { maxAge: longCache, base: 'redis' } },
-          '/project/**': { cache: false },
           '/collection/**': { cache: false },
           '/collection': { cache: false },
           // The API docs sit behind login, so a cached copy would leak them to anonymous visitors.
