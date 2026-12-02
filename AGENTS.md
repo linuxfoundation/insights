@@ -75,7 +75,7 @@ writes), a shared Tinybird workspace, and Temporal workflows that Insights start
 in [`docs/knowledge/cross-repo-contract.md`](docs/knowledge/cross-repo-contract.md); read it
 before changing anything that crosses the boundary.
 
-`submodules/crowd.dev` tracks `CrowdDotDev/crowd.dev` and its libraries are linked into the
+`submodules/crowd.dev` is pinned to a commit of `linuxfoundation/crowd.dev` and its libraries are linked into the
 workspace as `@crowd/*` packages.
 
 The checkout is **sparse**. `init-submodules.sh` fetches `services/archetypes`,
@@ -96,10 +96,9 @@ symbols.
 
 Two facts worth knowing before you change anything that touches `@crowd/*`:
 
-- The repo records a fixed submodule commit, but the deploy path does not use it.
-  `init-submodules.sh` re-adds the submodule with `git submodule add -b main`, which resolves
-  `main` to its current tip, and both `production-deploy.yaml` and `staging-deploy.yaml` run
-  that script. Builds are therefore not reproducible against a given insights commit.
+- `init-submodules.sh` checks out exactly the commit the submodule gitlink records, and every
+  deploy workflow runs it. CDP code changes only through a reviewed pin bump; the steps are in
+  the contract doc.
 - Treat `@crowd/*` exports as an external API. Changing them means changing another repository.
 
 ## Where things are documented

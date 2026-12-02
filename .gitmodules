@@ -1,5 +1,3 @@
-	branch = main
 [submodule "submodules/crowd.dev"]
 	path = submodules/crowd.dev
-	url = git@github.com:CrowdDotDev/crowd.dev.git
-	branch = main
+	url = git@github.com:linuxfoundation/crowd.dev.git
