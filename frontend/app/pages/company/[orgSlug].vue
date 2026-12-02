@@ -18,7 +18,7 @@ SPDX-License-Identifier: MIT
 </template>
 
 <script setup lang="ts">
-import { useQuery } from '@tanstack/vue-query';
+import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { createError, navigateTo, showError, useRoute } from 'nuxt/app';
 import { storeToRefs } from 'pinia';
 import { computed, onServerPrefetch, watch } from 'vue';
@@ -33,6 +33,7 @@ const route = useRoute();
 const { orgSlug } = route.params;
 const { organization, isOrganizationLoading } = storeToRefs(useOrganizationPageStore());
 
+const queryClient = useQueryClient();
 const queryKey = computed(() => [TanstackKey.ORGANIZATION_PAGE, orgSlug]);
 
 const { isLoading, data, suspense, isError, error } = useQuery<OrganizationProfile>({
@@ -76,7 +77,12 @@ watch(
     onCleanup(() => {
       stopped = true;
     });
-    const target = await $fetch<OrganizationProfile>(`/api/organization-page/${canonicalSlug}`).catch(() => undefined);
+    const target = await queryClient
+      .fetchQuery<OrganizationProfile>({
+        queryKey: [TanstackKey.ORGANIZATION_PAGE, canonicalSlug],
+        queryFn: ORGANIZATION_PAGE_API_SERVICE.fetchProfile(canonicalSlug),
+      })
+      .catch(() => undefined);
     if (stopped || route.params.orgSlug !== orgSlug || target?.canonicalSlug !== canonicalSlug) {
       return;
     }
