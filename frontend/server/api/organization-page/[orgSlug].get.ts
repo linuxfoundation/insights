@@ -14,6 +14,7 @@ interface TinybirdOrgProfile {
   website: string;
   domain: string;
   membership: string | null;
+  canonicalSlug: string | null;
 }
 
 export default defineEventHandler(async (event): Promise<OrganizationProfile> => {
@@ -48,6 +49,7 @@ export default defineEventHandler(async (event): Promise<OrganizationProfile> =>
       membership: raw.membership || undefined,
       website: raw.website || undefined,
       domain: raw.domain || undefined,
+      canonicalSlug: raw.canonicalSlug || undefined,
     };
   } catch (error: any) {
     if (error?.statusCode) throw error;
