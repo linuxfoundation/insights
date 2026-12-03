@@ -118,4 +118,8 @@ export enum TanstackKey {
   ORGANIZATION_PAGE_ACTIVITY = 'organization-page-activity',
   ORGANIZATION_PAGE_CONTRIBUTORS_TIMESERIES = 'organization-page-contributors-timeseries',
   ORGANIZATION_PAGE_CONTRIBUTORS = 'organization-page-contributors',
+
+  // Wrapped
+  WRAPPED_PROJECT = 'wrapped-project',
+  WRAPPED_ECOSYSTEM = 'wrapped-ecosystem',
 }
