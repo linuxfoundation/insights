@@ -13,7 +13,13 @@ import {
 } from '../utils/protected-routes';
 
 export default defineEventHandler(async (event) => {
-  const url = getRouterParam(event, '_') || event.node.req.url || '';
+  // Decode first so percent-encoded paths like /api/%77rapped can't skip the prefix checks.
+  let url: string;
+  try {
+    url = decodeURI((getRouterParam(event, '_') || event.node.req.url || '').split('?')[0]!);
+  } catch {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid path' });
+  }
 
   if (!isProtectedApiPath(url)) {
     return;
