@@ -119,7 +119,7 @@ describe('route cache query specs', () => {
     });
   // Uncached or POST-only areas, which keep their raw keys.
   const uncached =
-    /^(auth|badge|chat|collection|community|security|health|events|docs-readiness)\/|^image-proxy\.|^project\/(index|collections\.get)\.ts$|^repository\/|^project\/\[slug\]\/security\/vulnerabilities|^report\/(index|docs-url-correction)/;
+    /^(auth|badge|chat|collection|community|security|health|events|docs-readiness|wrapped)\/|^image-proxy\.|^project\/(index|collections\.get)\.ts$|^repository\/|^project\/\[slug\]\/security\/vulnerabilities|^report\/(index|docs-url-correction)/;
   const queryReaders = [
     'getWidgetScope',
     'getBooleanQueryParam',

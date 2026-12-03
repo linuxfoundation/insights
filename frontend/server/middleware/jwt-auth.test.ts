@@ -21,6 +21,7 @@ global.createError = vi.fn((error) => error);
 mockNuxtImport('useRuntimeConfig', (original) => () => ({
   ...original(),
   lfxAuth0TokenClaimGroupName: 'lfx-insights',
+  lfxInsightsTeam: 'team@linuxfoundation.org, other@linuxfoundation.org',
 }));
 
 const { default: jwtAuth } = await import('./jwt-auth');
@@ -90,5 +91,52 @@ describe('jwt-auth Insights group gate', () => {
     await expect(run('/api/community/list?projectSlug=k8s')).rejects.toMatchObject({
       statusCode: 403,
     });
+  });
+});
+
+describe('jwt-auth insights team gate', () => {
+  beforeEach(() => {
+    verifyOrRefreshOidcToken.mockReset();
+  });
+
+  it('returns 401 on Wrapped without a session', async () => {
+    verifyOrRefreshOidcToken.mockResolvedValue(null);
+    await expect(run('/api/wrapped/ecosystem')).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('returns 403 on Wrapped for a signed-in user outside the team', async () => {
+    session({
+      email: 'someone@linuxfoundation.org',
+      email_verified: true,
+      claims: ['lfx-insights'],
+    });
+    await expect(run('/api/wrapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('ignores a team flag that the configured list does not back', async () => {
+    session({ email: 'someone@gmail.com', email_verified: true, isLfInsightsTeamMember: true });
+    await expect(run('/api/wrapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('applies the gate to percent-encoded paths', async () => {
+    verifyOrRefreshOidcToken.mockResolvedValue(null);
+    await expect(run('/api/%77rapped/ecosystem')).rejects.toMatchObject({ statusCode: 401 });
+
+    session({ email: 'someone@linuxfoundation.org', email_verified: true });
+    await expect(run('/api/%77rapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('rejects a malformed path encoding', async () => {
+    await expect(run('/api/%E0%A4%A')).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  it('refuses a listed e-mail that is not verified', async () => {
+    session({ email: 'other@linuxfoundation.org', email_verified: false });
+    await expect(run('/api/wrapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('allows verified team members listed in lfxInsightsTeam', async () => {
+    session({ email: 'other@linuxfoundation.org', email_verified: true });
+    await expect(run('/api/wrapped/project/k8s')).resolves.toBeUndefined();
   });
 });
