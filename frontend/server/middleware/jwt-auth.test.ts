@@ -114,8 +114,13 @@ describe('jwt-auth insights team gate', () => {
     await expect(run('/api/wrapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
   });
 
-  it('allows team members listed in lfxInsightsTeam', async () => {
-    session({ email: 'other@linuxfoundation.org' });
+  it('refuses a listed e-mail that is not verified', async () => {
+    session({ email: 'other@linuxfoundation.org', email_verified: false });
+    await expect(run('/api/wrapped/project/k8s')).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('allows verified team members listed in lfxInsightsTeam', async () => {
+    session({ email: 'other@linuxfoundation.org', email_verified: true });
     await expect(run('/api/wrapped/project/k8s')).resolves.toBeUndefined();
   });
 });

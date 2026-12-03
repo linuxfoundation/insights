@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: MIT
 import { fetchProjectWrapped } from '~~/server/data/tinybird/wrapped/project-wrapped';
 import { isClientError } from '~~/server/utils/common';
+import { requireProjectSlug } from '~~/server/utils/project-slug';
 import type { ProjectWrapped } from '~~/types/wrapped/wrapped.types';
 
 export default defineEventHandler(async (event): Promise<ProjectWrapped> => {
-  const slug = getRouterParam(event, 'slug');
-  if (!slug) {
-    throw createError({ statusCode: 400, statusMessage: 'Missing project slug' });
-  }
+  const slug = requireProjectSlug(getRouterParam(event, 'slug'));
 
   try {
     const wrapped = await fetchProjectWrapped(slug);

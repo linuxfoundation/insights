@@ -47,7 +47,9 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  if (requiresInsightsTeam(url) && !isLfInsightsTeamMember(decodedToken.email || '')) {
+  const isVerifiedTeamMember =
+    decodedToken.email_verified === true && isLfInsightsTeamMember(decodedToken.email || '');
+  if (requiresInsightsTeam(url) && !isVerifiedTeamMember) {
     throw createError({
       statusCode: 403,
       statusMessage: 'Available to the LFX Insights team only',
