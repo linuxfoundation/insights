@@ -97,7 +97,6 @@ export default {
       prerender: false,
     },
     '/api/community/list': { cache: false, headers: noCacheHeaders, prerender: false },
-    '/api/wrapped/**': { cache: false, headers: noCacheHeaders, prerender: false },
     '/api/docs-readiness/update': { cache: false, headers: noCacheHeaders, prerender: false },
     ...(process.env.NUXT_APP_ENV === 'production'
       ? {

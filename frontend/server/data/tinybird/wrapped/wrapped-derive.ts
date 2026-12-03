@@ -35,6 +35,16 @@ export function pickBestRank(ranks: WrappedRank[]): WrappedRank | null {
   );
 }
 
+/** Monthly series up to the last finished month, so months still to come never show as empty. */
+export function toCompletedMonths(counts: number[], now = new Date()): WrappedMonth[] {
+  const year = now.getUTCFullYear();
+  const completed = year > WRAPPED_YEAR ? 12 : year < WRAPPED_YEAR ? 0 : now.getUTCMonth();
+  // January has no finished month yet, so it keeps its own partial month.
+  return counts
+    .slice(0, Math.max(1, completed))
+    .map((activityCount, index) => ({ month: index + 1, activityCount }));
+}
+
 export function pickBusiestMonth(monthly: WrappedMonth[]): WrappedMonth | null {
   return monthly.reduce<WrappedMonth | null>(
     (best, month) =>

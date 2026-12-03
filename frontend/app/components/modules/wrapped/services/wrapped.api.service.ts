@@ -7,21 +7,18 @@ import { TanstackKey } from '~/components/shared/types/tanstack';
 import type { EcosystemWrapped, ProjectWrapped } from '~~/types/wrapped/wrapped.types';
 
 class WrappedApiService {
-  // enabled waits for client-side auth, since the team-only routes need the session cookie.
-  fetchProjectWrapped(slug: ComputedRef<string>, enabled: ComputedRef<boolean>) {
+  fetchProjectWrapped(slug: ComputedRef<string>) {
     return useQuery<ProjectWrapped>({
       queryKey: computed(() => [TanstackKey.WRAPPED_PROJECT, slug.value]),
       queryFn: () => $fetch<ProjectWrapped>(`/api/wrapped/project/${slug.value}`),
-      enabled,
       retry: false,
     });
   }
 
-  fetchEcosystemWrapped(enabled: ComputedRef<boolean>) {
+  fetchEcosystemWrapped() {
     return useQuery<EcosystemWrapped>({
       queryKey: [TanstackKey.WRAPPED_ECOSYSTEM],
       queryFn: () => $fetch<EcosystemWrapped>('/api/wrapped/ecosystem'),
-      enabled,
       retry: false,
     });
   }

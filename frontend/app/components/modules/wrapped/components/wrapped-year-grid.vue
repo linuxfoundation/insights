@@ -22,17 +22,22 @@ import { computed } from 'vue';
 
 import type { WrappedMonth } from '~~/types/wrapped/wrapped.types';
 
+const WEEKS_IN_YEAR = 53;
+
 const props = withDefaults(defineProps<{ monthly: WrappedMonth[]; small?: boolean }>(), {
   small: false,
 });
 
 // Weeks inherit their month's share of the busiest month; a light hash varies the days.
+// Only weeks up to the last month in the series are drawn, so days still to come are left out.
 const cells = computed(() => {
   const peak = Math.max(1, ...props.monthly.map((month) => month.activityCount));
   const byMonth = new Map(props.monthly.map((month) => [month.month, month.activityCount / peak]));
-  return Array.from({ length: 53 * 7 }, (_, index) => {
+  const lastMonth = Math.max(1, ...props.monthly.map((month) => month.month));
+  const weeks = Math.round((lastMonth * WEEKS_IN_YEAR) / 12);
+  return Array.from({ length: weeks * 7 }, (_, index) => {
     const week = Math.floor(index / 7);
-    const month = Math.min(12, Math.floor(week / 4.42) + 1);
+    const month = Math.min(12, Math.floor((week * 12) / WEEKS_IN_YEAR) + 1);
     const level = byMonth.get(month) ?? 0;
     const jitter = ((index * 7919) % 13) / 13;
     return { index, week, opacity: level === 0 ? 0.08 : 0.15 + level * (0.55 + jitter * 0.3) };
@@ -51,6 +56,7 @@ export default {
   display: grid;
   grid-auto-flow: column;
   grid-template-rows: repeat(7, 1fr);
+  grid-auto-columns: 1fr;
   gap: 3px;
   width: 100%;
 }

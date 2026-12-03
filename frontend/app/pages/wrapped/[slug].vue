@@ -26,14 +26,14 @@ import { useWrappedPage } from '~/components/modules/wrapped/composables/use-wra
 import { WRAPPED_API_SERVICE } from '~/components/modules/wrapped/services/wrapped.api.service';
 import LfxProjectWrapped from '~/components/modules/wrapped/views/project-wrapped.vue';
 
-definePageMeta({ layout: false, middleware: 'insights-team' });
+definePageMeta({ layout: false });
 
 const route = useRoute();
 const slug = computed(() => route.params.slug as string);
 const projectPath = computed(() => `/project/${slug.value}`);
 
-const enabled = useWrappedPage('2026 Wrapped | LFX Insights');
-const { data, error } = WRAPPED_API_SERVICE.fetchProjectWrapped(slug, enabled);
+useWrappedPage('2026 Wrapped | LFX Insights');
+const { data, error } = WRAPPED_API_SERVICE.fetchProjectWrapped(slug);
 
 const errorMessage = computed(() =>
   (error.value as { statusCode?: number } | null)?.statusCode === 404

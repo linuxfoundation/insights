@@ -7,12 +7,7 @@ import type {
   TinybirdContributorsLeaderboardData,
   TinybirdOrganizationsLeaderboardData,
 } from '~~/server/data/tinybird/responses.types';
-import type {
-  ProjectWrapped,
-  WrappedCountry,
-  WrappedMonth,
-  WrappedTotals,
-} from '~~/types/wrapped/wrapped.types';
+import type { ProjectWrapped, WrappedCountry, WrappedTotals } from '~~/types/wrapped/wrapped.types';
 
 import { fetchFromTinybird } from '../tinybird';
 import {
@@ -21,6 +16,7 @@ import {
   deriveRhythm,
   pickBestRank,
   pickBusiestMonth,
+  toCompletedMonths,
 } from './wrapped-derive';
 
 type TinybirdWrappedProject = WrappedTotals & {
@@ -107,10 +103,7 @@ export async function fetchProjectWrapped(project: string): Promise<ProjectWrapp
     ),
   ]);
 
-  const months: WrappedMonth[] = row.monthlyActivityCounts.map((activityCount, index) => ({
-    month: index + 1,
-    activityCount,
-  }));
+  const months = toCompletedMonths(row.monthlyActivityCounts);
 
   const countries: WrappedCountry[] = (geo?.data || [])
     .filter((item) => item.country_code && item.country !== 'Unknown' && item.contributorCount > 0)

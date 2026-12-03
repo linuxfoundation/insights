@@ -1,9 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { useHead, useSeoMeta } from 'nuxt/app';
-import { computed } from 'vue';
-
-import { authState } from '~~/composables/useAuth';
 
 // Display weights are only needed on Wrapped, so they load here instead of globally.
 export function useWrappedPage(title: string) {
@@ -15,7 +12,14 @@ export function useWrappedPage(title: string) {
       },
     ],
   });
-  useSeoMeta({ title, robots: 'noindex, nofollow' });
-
-  return computed(() => import.meta.client && !!authState.value.user?.isLfInsightsTeamMember);
+  useSeoMeta({ title });
+  // The chat launcher sits on top of the story, so it is hidden while a Wrapped page is open.
+  useHead({
+    style: [
+      {
+        textContent:
+          '.intercom-lightweight-app, .intercom-launcher, #intercom-container { display: none !important; }',
+      },
+    ],
+  });
 }
