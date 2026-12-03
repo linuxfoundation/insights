@@ -98,7 +98,7 @@ SPDX-License-Identifier: MIT
         <ol class="mt-auto flex flex-col gap-4">
           <li
             v-for="(person, position) in props.data.topContributors"
-            :key="person.name"
+            :key="`${position}-${person.name}`"
             class="flex items-center gap-4 wr-in"
             :style="{ '--d': position + 1 }"
           >
@@ -127,7 +127,10 @@ SPDX-License-Identifier: MIT
         >
           organizations had a hand in it.
         </p>
-        <div class="mt-auto flex flex-col gap-3">
+        <div
+          v-if="props.data.topOrganizations.length"
+          class="mt-auto flex flex-col gap-3"
+        >
           <p
             class="wr-line text-lg wr-in"
             style="--d: 2"
@@ -136,7 +139,7 @@ SPDX-License-Identifier: MIT
           </p>
           <div
             v-for="(organization, position) in props.data.topOrganizations"
-            :key="organization.name"
+            :key="`${position}-${organization.name}`"
             class="flex items-center gap-3 wr-in"
             :style="{ '--d': position + 3 }"
           >
@@ -227,6 +230,21 @@ SPDX-License-Identifier: MIT
       </template>
 
       <!-- Reach -->
+      <template v-else-if="slide.key === 'reach' && !props.data.countryCount">
+        <p class="wr-line text-2xl wr-in">This year brought</p>
+        <p
+          class="wr-display text-[clamp(4rem,19cqw,7.5rem)] mt-3 wr-in"
+          style="--d: 1"
+        >
+          <lfx-wrapped-number :value="props.data.starsGained || 0" />
+        </p>
+        <p
+          class="text-3xl font-semibold mt-3 wr-in"
+          style="--d: 2"
+        >
+          new stars
+        </p>
+      </template>
       <template v-else-if="slide.key === 'reach'">
         <p class="wr-line text-2xl wr-in">Contributors came from</p>
         <p
@@ -401,7 +419,11 @@ const slides = computed<WrappedSlideConfig[]>(() => {
     { key: 'busiest-month', theme: 'sky', show: !!data.busiestMonth },
     { key: 'rhythm', theme: 'rose', show: !!data.rhythm },
     { key: 'code', theme: 'ink', show: data.totals.commitCount + data.totals.prMergedCount > 0 },
-    { key: 'reach', theme: 'emerald', show: (data.countryCount ?? 0) > 0 },
+    {
+      key: 'reach',
+      theme: 'emerald',
+      show: (data.countryCount ?? 0) > 0 || (data.starsGained ?? 0) > 0,
+    },
     {
       key: 'rank',
       theme: 'amber',

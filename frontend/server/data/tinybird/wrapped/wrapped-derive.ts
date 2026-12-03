@@ -55,14 +55,10 @@ export function deriveRhythm(heatmap: TinybirdActivityHeatmapData[]): WrappedRhy
   const nightShare = shareOf((cell) => cell.twoHoursBlock >= 20 || cell.twoHoursBlock < 4);
   const earlyShare = shareOf((cell) => cell.twoHoursBlock >= 4 && cell.twoHoursBlock < 8);
 
-  const byWeekday = new Map<number, number>();
-  const byBlock = new Map<number, number>();
-  heatmap.forEach((cell) => {
-    byWeekday.set(cell.weekday, (byWeekday.get(cell.weekday) || 0) + cell.activityCount);
-    byBlock.set(cell.twoHoursBlock, (byBlock.get(cell.twoHoursBlock) || 0) + cell.activityCount);
-  });
-  const peakOf = (counts: Map<number, number>) =>
-    [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
+  // The busiest single weekday × 2-hour cell, so the slot shown always had activity.
+  const peak = heatmap.reduce((best, cell) =>
+    cell.activityCount > best.activityCount ? cell : best,
+  );
 
   let persona: WrappedRhythm['persona'] = 'weekday-warriors';
   if (weekendShare >= WEEKEND_PERSONA_SHARE) persona = 'weekend-hackers';
@@ -71,8 +67,8 @@ export function deriveRhythm(heatmap: TinybirdActivityHeatmapData[]): WrappedRhy
 
   return {
     persona,
-    peakWeekday: peakOf(byWeekday),
-    peakHour: peakOf(byBlock),
+    peakWeekday: peak.weekday,
+    peakHour: peak.twoHoursBlock,
     weekendShare,
     nightShare,
   };

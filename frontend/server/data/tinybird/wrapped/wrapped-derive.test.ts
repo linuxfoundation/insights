@@ -68,6 +68,17 @@ describe('deriveRhythm', () => {
     expect(rhythm?.weekendShare).toBeCloseTo(0.05);
   });
 
+  test('reports the busiest real cell, not the busiest weekday and hour picked apart', () => {
+    // Tuesday and 10:00 each lead their own totals, but Tuesday 10:00 has no activity.
+    const rhythm = deriveRhythm([
+      { weekday: 2, twoHoursBlock: 14, activityCount: 30 },
+      { weekday: 2, twoHoursBlock: 16, activityCount: 30 },
+      { weekday: 3, twoHoursBlock: 10, activityCount: 35 },
+      { weekday: 4, twoHoursBlock: 10, activityCount: 35 },
+    ]);
+    expect(rhythm).toMatchObject({ peakWeekday: 3, peakHour: 10 });
+  });
+
   test('weekend share wins over night share', () => {
     const rhythm = deriveRhythm([
       { weekday: 6, twoHoursBlock: 22, activityCount: 40 },
