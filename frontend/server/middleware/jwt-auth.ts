@@ -1,8 +1,16 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { verifyOrRefreshOidcToken } from '../utils/auth-refresh';
-import { canViewCommunityVoice, hasLfxInsightsPermission } from '../utils/jwt';
-import { isProtectedApiPath, requiresInsightsPermission } from '../utils/protected-routes';
+import {
+  canViewCommunityVoice,
+  hasLfxInsightsPermission,
+  isLfInsightsTeamMember,
+} from '../utils/jwt';
+import {
+  isProtectedApiPath,
+  requiresInsightsPermission,
+  requiresInsightsTeam,
+} from '../utils/protected-routes';
 
 export default defineEventHandler(async (event) => {
   const url = getRouterParam(event, '_') || event.node.req.url || '';
@@ -36,6 +44,13 @@ export default defineEventHandler(async (event) => {
     throw createError({
       statusCode: 401,
       statusMessage: `User does not belong to ${config.lfxAuth0TokenClaimGroupName}`,
+    });
+  }
+
+  if (requiresInsightsTeam(url) && !isLfInsightsTeamMember(decodedToken.email || '')) {
+    throw createError({
+      statusCode: 403,
+      statusMessage: 'Available to the LFX Insights team only',
     });
   }
 });
