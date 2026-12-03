@@ -1,0 +1,45 @@
+<!--
+Copyright (c) 2025 The Linux Foundation and each contributor.
+SPDX-License-Identifier: MIT
+-->
+<template>
+  <lfx-project-wrapped
+    v-if="data"
+    :data="data"
+    @close="close()"
+  />
+  <lfx-wrapped-page-state
+    v-else
+    :loading="!error"
+    :message="errorMessage"
+    :back-to="projectPath"
+    back-label="Back to the project"
+  />
+</template>
+
+<script setup lang="ts">
+import { navigateTo, useRoute } from 'nuxt/app';
+import { computed } from 'vue';
+
+import LfxWrappedPageState from '~/components/modules/wrapped/components/wrapped-page-state.vue';
+import { useWrappedPage } from '~/components/modules/wrapped/composables/use-wrapped-page';
+import { WRAPPED_API_SERVICE } from '~/components/modules/wrapped/services/wrapped.api.service';
+import LfxProjectWrapped from '~/components/modules/wrapped/views/project-wrapped.vue';
+
+definePageMeta({ layout: false, middleware: 'insights-team' });
+
+const route = useRoute();
+const slug = computed(() => route.params.slug as string);
+const projectPath = computed(() => `/project/${slug.value}`);
+
+const enabled = useWrappedPage('2026 Wrapped | LFX Insights');
+const { data, error } = WRAPPED_API_SERVICE.fetchProjectWrapped(slug, enabled);
+
+const errorMessage = computed(() =>
+  (error.value as { statusCode?: number } | null)?.statusCode === 404
+    ? 'This project has no 2026 contributions yet, so there is nothing to wrap.'
+    : 'Wrapped could not load. Refresh the page to try again.',
+);
+
+const close = () => navigateTo(projectPath.value);
+</script>
