@@ -116,11 +116,11 @@ SPDX-License-Identifier: MIT
                 @click="share()"
               />
               <nuxt-link
-                v-if="isLfInsightsTeamMember && props.project"
+                v-if="props.project"
                 :to="{ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: props.project.slug } }"
               >
                 <lfx-button
-                  type="tertiary"
+                  type="primary"
                   class="!rounded-full !text-nowrap"
                 >
                   <lfx-icon name="gift" />
@@ -210,7 +210,7 @@ SPDX-License-Identifier: MIT
                 />
                 <p class="text-xs whitespace-nowrap">Share</p>
               </div>
-              <template v-if="isLfInsightsTeamMember && props.project">
+              <template v-if="props.project">
                 <div class="border-l border-neutral-200 my-1" />
                 <nuxt-link
                   :to="{ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: props.project.slug } }"
@@ -309,7 +309,7 @@ const { filterCount } = storeToRefs(useCommunityStore());
 const { openCommunityFilterModal } = useCommunityStore();
 const { openModal } = useAddToCollectionStore();
 
-const { hasLfxInsightsPermission, isLfInsightsTeamMember } = storeToRefs(useAuthStore());
+const { hasLfxInsightsPermission } = storeToRefs(useAuthStore());
 
 const repos = computed<ProjectRepository[]>(() =>
   projectRepos.value

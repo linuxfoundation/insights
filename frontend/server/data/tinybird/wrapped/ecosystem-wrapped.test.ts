@@ -1,6 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const mockFetchFromTinybird = vi.fn();
 
@@ -35,7 +35,12 @@ describe('fetchEcosystemWrapped', () => {
     expect(await fetchEcosystemWrapped()).toBeNull();
   });
 
-  test('splits the summary into totals and a 12-month series', async () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test('splits the summary into totals and the finished months', async () => {
+    vi.useFakeTimers({ now: new Date(Date.UTC(2027, 0, 15)), toFake: ['Date'] });
     const { fetchEcosystemWrapped } = await import('./ecosystem-wrapped');
     mockFetchFromTinybird.mockImplementation(async (path: string, query: { metric?: string }) => {
       if (path.includes('wrapped_ecosystem')) return { data: [summaryRow] };

@@ -39,15 +39,12 @@ const props = defineProps<{ monthly: WrappedMonth[]; peakMonth: number }>();
 
 const bars = computed(() => {
   const peak = Math.max(1, ...props.monthly.map((month) => month.activityCount));
-  return MONTH_NAMES.map((name, index) => {
-    const count = props.monthly.find((month) => month.month === index + 1)?.activityCount ?? 0;
-    return {
-      month: index + 1,
-      label: name.charAt(0),
-      height: Math.max(2, (count / peak) * 100),
-      isPeak: index + 1 === props.peakMonth,
-    };
-  });
+  return props.monthly.map(({ month, activityCount }) => ({
+    month,
+    label: MONTH_NAMES[month - 1]!.charAt(0),
+    height: Math.max(2, (activityCount / peak) * 100),
+    isPeak: month === props.peakMonth,
+  }));
 });
 
 const ariaLabel = computed(() =>

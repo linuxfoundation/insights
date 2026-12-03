@@ -25,8 +25,8 @@ import { useWrappedPage } from '~/components/modules/wrapped/composables/use-wra
 import { WRAPPED_API_SERVICE } from '~/components/modules/wrapped/services/wrapped.api.service';
 import LfxEcosystemWrapped from '~/components/modules/wrapped/views/ecosystem-wrapped.vue';
 
-definePageMeta({ layout: false, middleware: 'insights-team' });
+definePageMeta({ layout: false });
 
-const enabled = useWrappedPage('Open source 2026 Wrapped | LFX Insights');
-const { data, error } = WRAPPED_API_SERVICE.fetchEcosystemWrapped(enabled);
+useWrappedPage('Open source 2026 Wrapped | LFX Insights');
+const { data, error } = WRAPPED_API_SERVICE.fetchEcosystemWrapped();
 </script>

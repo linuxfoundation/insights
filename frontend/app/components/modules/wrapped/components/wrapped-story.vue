@@ -49,7 +49,18 @@ SPDX-License-Identifier: MIT
             />
           </div>
         </transition>
-        <p class="absolute bottom-5 left-7 text-xs font-semibold opacity-60">LFX Insights {{ props.year }} Wrapped</p>
+        <p class="absolute bottom-5 left-7 flex items-center gap-1.5 text-xs font-semibold opacity-60">
+          <svg
+            class="size-3.5 shrink-0"
+            viewBox="0 0 40 40"
+            fill="currentColor"
+            aria-hidden="true"
+          >
+            <path d="M7.93 32V16.05H0v23.88h23.88V32H7.93Z" />
+            <path d="M39.74.09H0v11.99h7.93V8.12h23.88V32h-3.96v7.93h11.89V.09Z" />
+          </svg>
+          LFX Insights {{ props.year }} Wrapped
+        </p>
       </div>
 
       <div class="absolute top-0 inset-x-0 px-4 pt-4 flex flex-col gap-3 z-10">

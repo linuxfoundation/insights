@@ -7,7 +7,7 @@ import type {
 } from '~~/types/wrapped/wrapped.types';
 
 import { fetchFromTinybird } from '../tinybird';
-import { pickBusiestMonth } from './wrapped-derive';
+import { pickBusiestMonth, toCompletedMonths } from './wrapped-derive';
 
 type TinybirdWrappedEcosystem = WrappedTotals & {
   year: number;
@@ -32,10 +32,7 @@ export async function fetchEcosystemWrapped(): Promise<EcosystemWrapped | null> 
   if (!row) return null;
 
   const { year, monthlyActivityCounts, ...totals } = row;
-  const monthly = monthlyActivityCounts.map((activityCount, index) => ({
-    month: index + 1,
-    activityCount,
-  }));
+  const monthly = toCompletedMonths(monthlyActivityCounts);
   const [activity, contributors, newContributors, growth] = topProjects.map(
     (response) => response.data || [],
   );

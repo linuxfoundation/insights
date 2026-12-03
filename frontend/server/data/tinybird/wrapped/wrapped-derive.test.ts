@@ -7,6 +7,7 @@ import {
   deriveRhythm,
   pickBestRank,
   pickBusiestMonth,
+  toCompletedMonths,
   toTopPercent,
 } from './wrapped-derive';
 
@@ -102,5 +103,25 @@ describe('deriveRhythm', () => {
       { weekday: 2, twoHoursBlock: 12, activityCount: 70 },
     ]);
     expect(rhythm?.persona).toBe('early-birds');
+  });
+});
+
+describe('toCompletedMonths', () => {
+  const counts = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 5];
+
+  test('stops at the last finished month while the year is in progress', () => {
+    const months = toCompletedMonths(counts, new Date(Date.UTC(2026, 11, 3)));
+    expect(months).toHaveLength(11);
+    expect(months.at(-1)).toEqual({ month: 11, activityCount: 110 });
+  });
+
+  test('keeps the partial month in January, when no month has finished yet', () => {
+    expect(toCompletedMonths(counts, new Date(Date.UTC(2026, 0, 20)))).toEqual([
+      { month: 1, activityCount: 10 },
+    ]);
+  });
+
+  test('returns all twelve months once the year is over', () => {
+    expect(toCompletedMonths(counts, new Date(Date.UTC(2027, 1, 1)))).toHaveLength(12);
   });
 });
