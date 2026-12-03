@@ -114,6 +114,7 @@ SPDX-License-Identifier: MIT
     />
     <!-- Wrapped pages skip the default layout, which is where the share modal normally mounts. -->
     <lfx-share-global />
+    <lfx-toast theme="dark" />
   </div>
 </template>
 
@@ -133,6 +134,7 @@ import LfxShareGlobal from '~/components/shared/modules/share/components/share-g
 import { useShareStore } from '~/components/shared/modules/share/store/share.store';
 import LfxIconButton from '~/components/uikit/icon-button/icon-button.vue';
 import useToastService from '~/components/uikit/toast/toast.service';
+import LfxToast from '~/components/uikit/toast/toast.vue';
 import { ToastTypesEnum } from '~/components/uikit/toast/types/toast.types';
 
 import { type WrappedSlideConfig, wrappedThemes } from '../config/wrapped-themes';
@@ -188,7 +190,9 @@ const themeStyle = computed(() => {
 });
 
 const go = (next: number) => {
-  index.value = Math.max(0, Math.min(props.slides.length - 1, next));
+  const target = Math.max(0, Math.min(props.slides.length - 1, next));
+  if (isSaving.value || target === index.value) return;
+  index.value = target;
   elapsed.value = 0;
 };
 
@@ -206,6 +210,8 @@ const isControl = (event: PointerEvent) =>
 const onPointerDown = (event: PointerEvent) => {
   if (isControl(event)) return;
   pointerStart = { x: event.clientX, time: performance.now() };
+  // Capture so a release outside the card still ends the hold.
+  frameRef.value?.setPointerCapture(event.pointerId);
   holding.value = true;
 };
 
