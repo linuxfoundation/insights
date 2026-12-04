@@ -2,8 +2,12 @@
 // SPDX-License-Identifier: MIT
 import { useHead, useSeoMeta } from 'nuxt/app';
 
+const SOCIAL_IMAGE = '/images/og-image/wrapped.png';
+const DEFAULT_DESCRIPTION =
+  "A project's year in open source on LFX Insights: contributions, new contributors, top organizations and rankings.";
+
 // Display weights are only needed on Wrapped, so they load here instead of globally.
-export function useWrappedPage(title: string) {
+export function useWrappedPage(title: string, description: string = DEFAULT_DESCRIPTION) {
   useHead({
     link: [
       {
@@ -12,7 +16,20 @@ export function useWrappedPage(title: string) {
       },
     ],
   });
-  useSeoMeta({ title });
+  // Link previews otherwise fall back to the site-wide title and image from setup/head.ts.
+  useSeoMeta({
+    title,
+    description,
+    ogTitle: title,
+    ogDescription: description,
+    ogImage: SOCIAL_IMAGE,
+    ogImageWidth: 1200,
+    ogImageHeight: 630,
+    ogImageAlt: "LFX Insights Wrapped: your project's year in open source",
+    twitterTitle: title,
+    twitterDescription: description,
+    twitterImage: SOCIAL_IMAGE,
+  });
   // The chat launcher sits on top of the story, so it is hidden while a Wrapped page is open.
   useHead({
     style: [
