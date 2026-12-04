@@ -16,6 +16,8 @@ type TinybirdWrappedEcosystem = WrappedTotals & {
   name?: string;
   slug?: string;
   logoUrl?: string;
+  // 0 when unknown, and absent until the Tinybird pipe returns it.
+  firstContributionYear?: number;
 };
 
 const TOP_PROJECT_METRICS = ['activity', 'contributors', 'newContributors', 'growth'] as const;
@@ -42,7 +44,8 @@ export async function fetchEcosystemWrapped(
   const row = summary.data?.[0];
   if (!row) return null;
 
-  const { year, monthlyActivityCounts, name, slug, logoUrl, ...totals } = row;
+  const { year, monthlyActivityCounts, name, slug, logoUrl, firstContributionYear, ...totals } =
+    row;
   const monthly = toCompletedMonths(monthlyActivityCounts);
   const [activity, contributors, newContributors, growth] = topProjects.map(
     (response) => response.data || [],
@@ -53,6 +56,7 @@ export async function fetchEcosystemWrapped(
     ...(collectionSlug && {
       collection: { name: name || '', slug: slug || collectionSlug, logoUrl: logoUrl || '' },
     }),
+    firstContributionYear: firstContributionYear || null,
     totals,
     monthly,
     busiestMonth: pickBusiestMonth(monthly),

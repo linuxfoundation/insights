@@ -67,6 +67,8 @@ export interface WrappedCountry {
 export interface ProjectWrapped {
   year: number;
   project: { name: string; slug: string; logoUrl: string };
+  // Year of the first-ever contribution; null when unknown.
+  firstContributionYear: number | null;
   totals: WrappedTotals;
   ranks: WrappedRank[];
   bestRank: WrappedRank | null;
@@ -93,6 +95,8 @@ export interface EcosystemWrapped {
   year: number;
   // Set when the story covers one foundation collection instead of every project.
   collection?: { name: string; slug: string; logoUrl: string };
+  // Year of the first-ever contribution to any of the covered projects; null when unknown.
+  firstContributionYear: number | null;
   totals: WrappedTotals & { activeProjectCount: number };
   monthly: WrappedMonth[];
   busiestMonth: WrappedMonth | null;

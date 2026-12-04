@@ -56,12 +56,11 @@ SPDX-License-Identifier: MIT
             contributions
           </p>
           <p
-            v-if="activityChange !== null"
+            v-if="activityGrowth !== null"
             class="wr-line text-xl mt-8 wr-in"
             style="--d: 3"
           >
-            That's {{ Math.abs(activityChange) }}% {{ activityChange >= 0 ? 'more' : 'fewer' }} than in
-            {{ props.data.year - 1 }}.
+            That's {{ activityGrowth }}% more than in {{ props.data.year - 1 }}.
           </p>
         </div>
       </template>
@@ -94,7 +93,7 @@ SPDX-License-Identifier: MIT
 
       <!-- Top contributors -->
       <template v-else-if="slide.key === 'top-contributors'">
-        <p class="wr-display text-[clamp(2.5rem,11cqw,4rem)] wr-in">The people who showed up most</p>
+        <p class="wr-display text-[clamp(2.5rem,11cqw,4rem)] wr-in">Top contributors</p>
         <ol class="mt-auto flex flex-col gap-4">
           <li
             v-for="(person, position) in props.data.topContributors"
@@ -125,7 +124,7 @@ SPDX-License-Identifier: MIT
           class="text-3xl font-semibold mt-3 wr-in"
           style="--d: 1"
         >
-          organizations had a hand in it.
+          organizations participated.
         </p>
         <div
           v-if="props.data.topOrganizations.length"
@@ -406,7 +405,7 @@ import {
   RANK_METRIC_LABELS,
   WEEKDAY_NAMES,
   type WrappedSlideConfig,
-  percentChange,
+  growthOverLastYear,
 } from '../config/wrapped-themes';
 
 const RANK_SLIDE_MAX_PERCENT = 50;
@@ -416,7 +415,14 @@ const props = defineProps<{ data: ProjectWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
-const activityChange = computed(() => percentChange(totals.value.activityCount, totals.value.prevActivityCount));
+const activityGrowth = computed(() =>
+  growthOverLastYear(
+    totals.value.activityCount,
+    totals.value.prevActivityCount,
+    props.data.year,
+    props.data.firstContributionYear,
+  ),
+);
 
 const slides = computed<WrappedSlideConfig[]>(() => {
   const { data } = props;

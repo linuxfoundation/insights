@@ -106,6 +106,19 @@ export const RANK_METRIC_LABELS: Record<WrappedRankMetric, string> = {
 export const percentChange = (current: number, previous: number): number | null =>
   previous > 0 ? Math.round((current / previous - 1) * 100) : null;
 
+// The growth line on the contributions slide. It is left out for a decline, and for anything that
+// started last year or this year: without a full previous year the comparison says little.
+export const growthOverLastYear = (
+  current: number,
+  previous: number,
+  year: number,
+  firstContributionYear: number | null,
+): number | null => {
+  if (firstContributionYear === null || firstContributionYear >= year - 1) return null;
+  const change = percentChange(current, previous);
+  return change !== null && change > 0 ? change : null;
+};
+
 // Multipliers read better than five-digit percentages for projects that exploded from a small base.
 export const formatGrowth = (growth: number, year: number): string =>
   growth >= 1
