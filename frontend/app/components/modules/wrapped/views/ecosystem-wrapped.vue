@@ -226,6 +226,15 @@ SPDX-License-Identifier: MIT
             <lfx-icon name="share-nodes" />
             Share
           </lfx-button>
+          <nuxt-link :to="{ name: LfxRoutes.WRAPPED }">
+            <lfx-button
+              type="tertiary"
+              button-style="pill"
+            >
+              <lfx-icon name="gift" />
+              Find your project
+            </lfx-button>
+          </nuxt-link>
         </div>
       </template>
     </template>
@@ -235,6 +244,7 @@ SPDX-License-Identifier: MIT
 <script setup lang="ts">
 import { computed } from 'vue';
 
+import { LfxRoutes } from '~/components/shared/types/routes';
 import { formatNumber, formatNumberShort } from '~/components/shared/utils/formatter';
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import LfxButton from '~/components/uikit/button/button.vue';
