@@ -97,6 +97,7 @@ export default defineConfig({
           { text: 'Repository Groups', link: '/features/repository-groups/index.md' },
           { text: 'Community Collections', link: '/features/community-collections/index.md' },
           { text: 'Company Page', link: '/features/organization-page/index.md' },
+          { text: '2026 Wrapped', link: '/features/wrapped/index.md' },
         ],
       },
       {
