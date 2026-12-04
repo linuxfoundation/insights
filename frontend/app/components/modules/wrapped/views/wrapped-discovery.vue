@@ -8,20 +8,15 @@ SPDX-License-Identifier: MIT
     :style="{ '--wr-ink': heroTheme.ink }"
   >
     <header class="mx-auto max-w-6xl px-6 py-5 flex items-center justify-between">
-      <nuxt-link
-        to="/"
-        class="flex items-center gap-2 text-sm font-semibold"
-      >
-        <svg
-          class="size-5 shrink-0"
-          viewBox="0 0 40 40"
-          fill="currentColor"
-          aria-hidden="true"
-        >
-          <path d="M7.93 32V16.05H0v23.88h23.88V32H7.93Z" />
-          <path d="M39.74.09H0v11.99h7.93V8.12h23.88V32h-3.96v7.93h11.89V.09Z" />
-        </svg>
-        LFX Insights
+      <nuxt-link to="/">
+        <!-- The filter turns the standard two-color logo solid white for the dark background. -->
+        <img
+          src="~/assets/images/logo.svg"
+          alt="LFX Insights"
+          class="h-6 w-auto brightness-0 invert"
+          width="176"
+          height="24"
+        />
       </nuxt-link>
       <nuxt-link to="/">
         <lfx-button
@@ -29,7 +24,7 @@ SPDX-License-Identifier: MIT
           button-style="pill"
           size="small"
         >
-          Explore projects
+          Back to LFX Insights
         </lfx-button>
       </nuxt-link>
     </header>
@@ -166,6 +161,15 @@ SPDX-License-Identifier: MIT
         </div>
       </section>
     </main>
+
+    <footer class="mx-auto max-w-6xl px-6 pb-12">
+      <div class="border-t border-white/15 pt-8">
+        <client-only>
+          <!-- The shared LFX footer carries the official legal text and links, as in the site footer. -->
+          <lfx-footer class="wrapped-discovery__legal" />
+        </client-only>
+      </div>
+    </footer>
   </div>
 </template>
 
@@ -204,6 +208,10 @@ const STEPS = [
 ];
 
 const props = defineProps<{ data?: EcosystemWrapped; loading: boolean }>();
+
+if (import.meta.client) {
+  await import('@linuxfoundation/lfx-ui-core');
+}
 
 const heroTheme = wrappedThemes.ink;
 
@@ -247,6 +255,15 @@ export default {
     animation: wrapped-discovery-rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
     animation-delay: calc(var(--d, 0) * 100ms + 100ms);
   }
+}
+
+.wrapped-discovery__legal {
+  --lfx-footer-bg: transparent;
+  --lfx-footer-text: rgb(255 255 255 / 60%);
+  --lfx-footer-link-color: rgb(255 255 255 / 85%);
+  --lfx-footer-link-hover-color: #fff;
+  --lfx-footer-padding: 0;
+  --lfx-footer-font-family: 'Inter', sans-serif;
 }
 
 .wrapped-discovery__feature {
