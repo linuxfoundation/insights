@@ -214,6 +214,59 @@ describe('search (D1)', () => {
   });
 });
 
+describe('sourceId filter', () => {
+  it('passes sourceId to the pipe as given and returns the matching project', async () => {
+    all = [row(7)];
+    const body = await getPage(`${route}?sourceId=a0941000002w7`);
+
+    expect(listCalls()[0]?.get('sourceId')).toBe('a0941000002w7');
+    expect(body.data.map((project) => project.slug)).toEqual(['project-7']);
+  });
+
+  it('returns an empty page when no project has the sourceId', async () => {
+    all = [];
+
+    expect(await getPage(`${route}?sourceId=missing`)).toEqual({
+      data: [],
+      pageSize: 50,
+      nextCursor: null,
+    });
+  });
+
+  // An exact match, unlike search, so LIKE wildcards are not escaped.
+  it('sends sourceId without LIKE escaping', async () => {
+    await getPage(`${route}?sourceId=${encodeURIComponent('a_b%')}`);
+
+    expect(listCalls()[0]?.get('sourceId')).toBe('a_b%');
+  });
+
+  it('sends sourceId with search and the page window', async () => {
+    await getPage(`${route}?sourceId=abc&search=kube&pageSize=3`);
+
+    const [params] = listCalls();
+    expect(params?.get('sourceId')).toBe('abc');
+    expect(params?.get('search')).toBe('kube');
+    expect(params?.get('limit')).toBe('4');
+  });
+
+  it('sends no sourceId when the request has none', async () => {
+    await getPage(route);
+
+    expect(listCalls()[0]?.has('sourceId')).toBe(false);
+  });
+
+  // An empty sourceId would match every project without an LFX identifier.
+  it.each(['', 'a'.repeat(101)])(
+    'answers 400 for sourceId of length %# without calling the pipe',
+    async (sourceId) => {
+      const res = await get(`${route}?sourceId=${sourceId}`);
+
+      expect(res.statusCode).toBe(400);
+      expect(pipeCalls()).toHaveLength(0);
+    },
+  );
+});
+
 describe('project fields (AC4.3)', () => {
   it('maps each row as GET /v1-alpha/projects/{slug} does, plus sourceId', async () => {
     all = [row(1)];
@@ -291,7 +344,7 @@ describe('spec (AC4.5)', () => {
     expect(op?.summary).toBeTruthy();
     expect(op?.description).toBeTruthy();
     const params = Object.fromEntries((op?.parameters ?? []).map((p) => [p.name, p]));
-    expect(Object.keys(params).sort()).toEqual(['cursor', 'pageSize', 'search']);
+    expect(Object.keys(params).sort()).toEqual(['cursor', 'pageSize', 'search', 'sourceId']);
     for (const param of Object.values(params)) {
       expect(param.in).toBe('query');
       expect(param.required ?? false).toBe(false);
