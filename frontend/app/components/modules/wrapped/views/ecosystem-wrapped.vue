@@ -231,7 +231,7 @@ import LfxWrappedNumber from '../components/wrapped-number.vue';
 import LfxWrappedProjectList from '../components/wrapped-project-list.vue';
 import LfxWrappedStory from '../components/wrapped-story.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
-import { MONTH_NAMES, type WrappedSlideConfig, percentChange } from '../config/wrapped-themes';
+import { MONTH_NAMES, type WrappedSlideConfig, formatGrowth, percentChange } from '../config/wrapped-themes';
 
 const props = defineProps<{ data: EcosystemWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -258,11 +258,7 @@ const topListCopy = computed<
   'top-growth': {
     title: 'Fastest growing',
     projects: props.data.topProjects.growth,
-    // Multipliers read better than five-digit percentages for projects that exploded from a small base.
-    format: (project) =>
-      project.value >= 1
-        ? `${formatNumber(Math.round(project.value + 1))}× its ${props.data.year - 1} contributions`
-        : `+${Math.round(project.value * 100)}% contributions vs ${props.data.year - 1}`,
+    format: (project) => formatGrowth(project.value, props.data.year),
   },
 }));
 
