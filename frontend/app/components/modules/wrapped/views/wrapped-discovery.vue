@@ -56,7 +56,7 @@ SPDX-License-Identifier: MIT
           <template v-else>Every project on LFX Insights has a {{ WRAPPED_YEAR }} story. Find yours.</template>
         </p>
         <lfx-wrapped-project-search
-          class="mt-10 wr-in"
+          class="mt-10 z-10 wr-in"
           style="--d: 3"
         />
         <p
