@@ -10,7 +10,6 @@ SPDX-License-Identifier: MIT
 </template>
 
 <script setup lang="ts">
-import { useSeoMeta } from 'nuxt/app';
 import { onServerPrefetch } from 'vue';
 
 import { useWrappedPage } from '~/components/modules/wrapped/composables/use-wrapped-page';
@@ -20,10 +19,9 @@ import LfxWrappedDiscovery from '~/components/modules/wrapped/views/wrapped-disc
 
 definePageMeta({ layout: false });
 
-const description = `See the ${WRAPPED_YEAR} story of any open source project on LFX Insights: contributions, new contributors, top organizations and rankings. Search for your project and share its Wrapped.`;
+const description = `Search any open source project on LFX Insights and see its ${WRAPPED_YEAR} story: contributions, new contributors, top organizations and rankings.`;
 
-useWrappedPage(`${WRAPPED_YEAR} Wrapped: your project's year in open source | LFX Insights`);
-useSeoMeta({ description, ogDescription: description });
+useWrappedPage(`${WRAPPED_YEAR} Wrapped: your project's year in open source | LFX Insights`, description);
 
 const { data, isPending, suspense } = WRAPPED_API_SERVICE.fetchEcosystemWrapped();
 
