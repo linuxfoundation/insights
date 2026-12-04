@@ -5,14 +5,27 @@ SPDX-License-Identifier: MIT
 <template>
   <div
     v-if="isBannerVisible"
-    class="sm:flex-row flex-col block bg-brand-800 text-white py-2 px-5 flex items-center sm:justify-center justify-start gap-3 relative"
+    class="c-banner py-2 pl-5 pr-9 flex items-center justify-center gap-3 relative"
+    :class="`c-banner--${bannerConfig.variant}`"
   >
-    <span class="sm:!text-xs text-2xs sm:leading-4 leading-3.5">
-      {{ bannerConfig.text }}
+    <span class="sm:!text-xs text-2xs sm:leading-4 leading-3.5 font-medium">
+      <span :class="bannerConfig.shortText ? 'hidden sm:inline' : ''">{{ bannerConfig.text }}</span>
+      <span
+        v-if="bannerConfig.shortText"
+        class="sm:hidden"
+        >{{ bannerConfig.shortText }}</span
+      >
     </span>
+    <nuxt-link
+      v-if="isInternalLink"
+      :to="bannerConfig.link"
+      :class="linkClass"
+      >{{ bannerConfig.linkText }}</nuxt-link
+    >
     <a
+      v-else
       :href="bannerConfig.link"
-      class="font-bold hover:underline no-underline whitespace-nowrap sm:!text-xs text-2xs sm:leading-4 leading-3.5"
+      :class="linkClass"
       target="_blank"
       rel="noopener noreferrer"
       >{{ bannerConfig.linkText }}</a
@@ -20,7 +33,7 @@ SPDX-License-Identifier: MIT
 
     <button
       type="button"
-      class="text-white absolute top-1/2 -translate-y-1/2 right-2"
+      class="absolute top-1/2 -translate-y-1/2 right-2"
       aria-label="Close banner"
       @click="flagBanner"
     >
@@ -44,6 +57,10 @@ const bannerStore = useBannerStore();
 const { isBannerVisible } = storeToRefs(bannerStore);
 const { hideBanner, checkBannerVisibility } = bannerStore;
 
+const isInternalLink = bannerConfig.link.startsWith('/');
+const linkClass =
+  'c-banner__link font-bold no-underline whitespace-nowrap sm:!text-xs text-2xs sm:leading-4 leading-3.5';
+
 const flagBanner = () => {
   hideBanner();
 };
@@ -58,3 +75,33 @@ export default {
   name: 'LfxBanner',
 };
 </script>
+
+<style scoped lang="scss">
+.c-banner--brand {
+  @apply bg-brand-800 text-white;
+
+  .c-banner__link:hover {
+    @apply underline;
+  }
+}
+
+// Pastel glows in the Wrapped colors over a pale brand tint.
+.c-banner--wrapped {
+  @apply text-neutral-900 border-b border-brand-100;
+
+  background:
+    radial-gradient(ellipse 30% 180% at 5% 0%, theme('colors.discovery.200 / 90%'), transparent 70%),
+    radial-gradient(ellipse 22% 160% at 22% 120%, theme('colors.warning.200 / 80%'), transparent 70%),
+    radial-gradient(ellipse 32% 200% at 90% 100%, theme('colors.positive.200 / 90%'), transparent 70%),
+    theme('colors.brand.50');
+
+  // Negative margin lets the pill sit inside the bar without making it taller.
+  .c-banner__link {
+    @apply -my-1 rounded-full bg-brand-500 text-white px-3 py-1 transition-colors;
+
+    &:hover {
+      @apply bg-brand-600;
+    }
+  }
+}
+</style>

@@ -3,6 +3,9 @@
 import { lfxColors } from '~/config/styles/colors';
 import type { WrappedPersona, WrappedRankMetric } from '~~/types/wrapped/wrapped.types';
 
+// Used for copy that renders before data loads; the API response carries the year for everything else.
+export const WRAPPED_YEAR = 2026;
+
 export interface WrappedTheme {
   background: string;
   ink: string;
@@ -102,3 +105,9 @@ export const RANK_METRIC_LABELS: Record<WrappedRankMetric, string> = {
 
 export const percentChange = (current: number, previous: number): number | null =>
   previous > 0 ? Math.round((current / previous - 1) * 100) : null;
+
+// Multipliers read better than five-digit percentages for projects that exploded from a small base.
+export const formatGrowth = (growth: number, year: number): string =>
+  growth >= 1
+    ? `${Math.round(growth + 1).toLocaleString('en-US')}× its ${year - 1} contributions`
+    : `+${Math.round(growth * 100)}% contributions vs ${year - 1}`;
