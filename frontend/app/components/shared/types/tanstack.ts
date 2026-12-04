@@ -123,4 +123,5 @@ export enum TanstackKey {
   WRAPPED_PROJECT = 'wrapped-project',
   WRAPPED_ECOSYSTEM = 'wrapped-ecosystem',
   WRAPPED_FOUNDATION = 'wrapped-foundation',
+  WRAPPED_FOUNDATIONS = 'wrapped-foundations',
 }

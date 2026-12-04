@@ -1,12 +1,29 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import type { RouteLocationRaw } from 'vue-router';
+
 import { LfxRoutes } from '~/components/shared/types/routes';
-import type { EcosystemWrapped, WrappedTopProject } from '~~/types/wrapped/wrapped.types';
+import {
+  FEATURED_WRAPPED_FOUNDATIONS,
+  LINUX_FOUNDATION_COLLECTION_SLUG,
+} from '~~/config/wrapped-foundations';
+import type {
+  EcosystemWrapped,
+  WrappedFoundation,
+  WrappedTopProject,
+} from '~~/types/wrapped/wrapped.types';
 
 import { type WrappedThemeName, formatGrowth } from './wrapped-themes';
 
+export { FEATURED_WRAPPED_FOUNDATIONS, LINUX_FOUNDATION_COLLECTION_SLUG };
+
+// One card on the discovery page; it opens the Wrapped story of a project or a foundation.
 export interface WrappedExample {
-  project: WrappedTopProject;
+  name: string;
+  slug: string;
+  // An empty string shows the placeholder avatar; null leaves the avatar out.
+  logoUrl: string | null;
+  to: RouteLocationRaw;
   label: string;
   stat: string;
   theme: WrappedThemeName;
@@ -21,25 +38,11 @@ export const POPULAR_WRAPPED_PROJECTS = [
   { name: 'Envoy', slug: 'envoy' },
 ];
 
-export const LINUX_FOUNDATION_COLLECTION_SLUG = 'tlf';
-
 // The Linux Foundation story has its own short URL, /wrapped/linux-foundation.
 export const foundationWrappedRoute = (slug: string) =>
   slug === LINUX_FOUNDATION_COLLECTION_SLUG
     ? { name: LfxRoutes.WRAPPED_LINUX_FOUNDATION }
     : { name: LfxRoutes.WRAPPED_FOUNDATION, params: { slug } };
-
-// Foundation collections offered on the discovery page; each opens /wrapped/foundation/<slug>.
-export const POPULAR_WRAPPED_FOUNDATIONS = [
-  { name: 'CNCF', slug: 'cncf' },
-  { name: 'PyTorch Foundation', slug: 'pytorch' },
-  { name: 'OpenJS Foundation', slug: 'ojsf' },
-  { name: 'LF AI & Data', slug: 'lf-ai-foundation' },
-  { name: 'OpenSSF', slug: 'openssf' },
-  { name: 'FINOS', slug: 'finos' },
-  { name: 'LF Energy', slug: 'lfenergy' },
-  { name: 'Agentic AI Foundation', slug: 'agentic-ai-foundation-(aaif)' },
-];
 
 const CARD_THEMES: WrappedThemeName[] = ['violet', 'amber', 'emerald', 'sky', 'rose', 'night'];
 
@@ -89,7 +92,10 @@ export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): Wrapped
       if (examples.length >= limit) return examples;
       seen.add(project.slug);
       examples.push({
-        project,
+        name: project.name,
+        slug: project.slug,
+        logoUrl: project.logoUrl,
+        to: { name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } },
         label: ranking.label,
         stat: ranking.stat(project),
         theme: CARD_THEMES[examples.length % CARD_THEMES.length]!,
@@ -97,4 +103,27 @@ export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): Wrapped
     }
   }
   return examples;
+}
+
+const plural = (value: number, noun: string) => `${count(value)} ${noun}${value === 1 ? '' : 's'}`;
+
+// Cards for the featured foundations. Before the list of stories has loaded the cards carry no
+// numbers; once it has, a featured foundation without a story is left out.
+export function buildFoundationCards(foundations?: WrappedFoundation[]): WrappedExample[] {
+  const bySlug = new Map((foundations || []).map((foundation) => [foundation.slug, foundation]));
+  return FEATURED_WRAPPED_FOUNDATIONS.filter(({ slug }) => !foundations || bySlug.has(slug)).map(
+    ({ name, slug }, position) => {
+      const foundation = bySlug.get(slug);
+      return {
+        name,
+        slug,
+        // Collections rarely have a logo, and a row of placeholder avatars says nothing.
+        logoUrl: foundation?.logoUrl || null,
+        to: foundationWrappedRoute(slug),
+        label: foundation ? plural(foundation.activeProjectCount, 'project') : 'Foundation',
+        stat: foundation ? plural(foundation.activityCount, 'contribution') : '',
+        theme: CARD_THEMES[position % CARD_THEMES.length]!,
+      };
+    },
+  );
 }

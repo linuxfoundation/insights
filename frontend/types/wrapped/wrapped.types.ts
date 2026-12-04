@@ -103,3 +103,13 @@ export interface EcosystemWrapped {
     growth: WrappedTopProject[];
   };
 }
+
+// The numbers on one foundation card of the discovery page.
+export interface WrappedFoundation {
+  name: string;
+  slug: string;
+  logoUrl: string;
+  activityCount: number;
+  contributorCount: number;
+  activeProjectCount: number;
+}

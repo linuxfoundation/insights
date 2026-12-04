@@ -1,0 +1,24 @@
+// Copyright (c) 2025 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+import { describe, expect, it } from 'vitest';
+
+import { growthOverLastYear } from './wrapped-themes';
+
+describe('growthOverLastYear', () => {
+  it('returns the rounded growth', () => {
+    expect(growthOverLastYear(150, 100)).toBe(50);
+  });
+
+  it('leaves out growth that rounds to zero', () => {
+    expect(growthOverLastYear(1004, 1000)).toBeNull();
+  });
+
+  it('leaves out a decline or no change', () => {
+    expect(growthOverLastYear(80, 100)).toBeNull();
+    expect(growthOverLastYear(100, 100)).toBeNull();
+  });
+
+  it('leaves out the comparison when there is no previous year to compare with', () => {
+    expect(growthOverLastYear(150, 0)).toBeNull();
+  });
+});

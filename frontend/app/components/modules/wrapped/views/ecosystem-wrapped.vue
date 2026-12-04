@@ -60,12 +60,11 @@ SPDX-License-Identifier: MIT
             contributions
           </p>
           <p
-            v-if="activityChange !== null"
+            v-if="activityGrowth !== null"
             class="wr-line text-xl mt-8 wr-in"
             style="--d: 3"
           >
-            That's {{ Math.abs(activityChange) }}% {{ activityChange >= 0 ? 'more' : 'fewer' }} than in
-            {{ props.data.year - 1 }}.
+            That's {{ activityGrowth }}% more than in {{ props.data.year - 1 }}.
           </p>
         </div>
       </template>
@@ -256,7 +255,13 @@ import LfxWrappedNumber from '../components/wrapped-number.vue';
 import LfxWrappedProjectList from '../components/wrapped-project-list.vue';
 import LfxWrappedStory from '../components/wrapped-story.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
-import { MONTH_NAMES, type WrappedSlideConfig, formatGrowth, percentChange } from '../config/wrapped-themes';
+import {
+  FOUNDATIONS_WITHOUT_GROWTH_LINE,
+  MONTH_NAMES,
+  type WrappedSlideConfig,
+  formatGrowth,
+  growthOverLastYear,
+} from '../config/wrapped-themes';
 
 const props = defineProps<{ data: EcosystemWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -266,7 +271,11 @@ const collection = computed(() => props.data.collection);
 const storyName = computed(() => collection.value?.name || 'Open source');
 // Mid-sentence the leading article reads wrong ("every The Linux Foundation project").
 const collectionLabel = computed(() => collection.value?.name.replace(/^The /, '') || '');
-const activityChange = computed(() => percentChange(totals.value.activityCount, totals.value.prevActivityCount));
+const activityGrowth = computed(() =>
+  FOUNDATIONS_WITHOUT_GROWTH_LINE.includes(props.data.collection?.slug || '')
+    ? null
+    : growthOverLastYear(totals.value.activityCount, totals.value.prevActivityCount),
+);
 
 const topListCopy = computed<
   Record<
