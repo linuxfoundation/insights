@@ -55,7 +55,6 @@ describe('fetchProjectWrapped', () => {
     const wrapped = await fetchProjectWrapped('k8s');
 
     expect(wrapped?.project.slug).toBe('k8s');
-    expect(wrapped?.firstContributionYear).toBeNull();
     expect(wrapped?.busiestMonth).toEqual({ month: 2, activityCount: 300 });
     expect(wrapped?.healthScore).toEqual({ value: 70, max: 100 });
     expect(wrapped?.topContributors).toEqual([]);
@@ -69,8 +68,7 @@ describe('fetchProjectWrapped', () => {
   test('leaves contributors without a known country out of the reach slide', async () => {
     const { fetchProjectWrapped } = await import('./project-wrapped');
     mockFetchFromTinybird.mockImplementation(async (path: string) => {
-      if (path.includes('wrapped_project'))
-        return { data: [{ ...summaryRow, firstContributionYear: 2014 }] };
+      if (path.includes('wrapped_project')) return { data: [summaryRow] };
       if (path.includes('contributors_geo_distribution')) {
         return {
           data: [
@@ -84,7 +82,6 @@ describe('fetchProjectWrapped', () => {
 
     const wrapped = await fetchProjectWrapped('k8s');
 
-    expect(wrapped?.firstContributionYear).toBe(2014);
     expect(wrapped?.countryCount).toBe(1);
     expect(wrapped?.topCountries.map((country) => country.name)).toEqual(['India']);
   });

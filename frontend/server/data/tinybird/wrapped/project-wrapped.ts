@@ -32,8 +32,6 @@ type TinybirdWrappedProject = WrappedTotals & {
   commitRank: number;
   prMergedRank: number;
   totalCount: number;
-  // 0 when unknown, and absent until the Tinybird pipe returns it.
-  firstContributionYear?: number;
 };
 
 type TinybirdGeoData = {
@@ -132,7 +130,6 @@ export async function fetchProjectWrapped(project: string): Promise<ProjectWrapp
   return {
     year: row.year,
     project: { name: row.name, slug: row.slug, logoUrl: row.logoUrl },
-    firstContributionYear: row.firstContributionYear || null,
     totals: {
       activityCount: row.activityCount,
       contributorCount: row.contributorCount,

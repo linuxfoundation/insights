@@ -415,14 +415,7 @@ const props = defineProps<{ data: ProjectWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
-const activityGrowth = computed(() =>
-  growthOverLastYear(
-    totals.value.activityCount,
-    totals.value.prevActivityCount,
-    props.data.year,
-    props.data.firstContributionYear,
-  ),
-);
+const activityGrowth = computed(() => growthOverLastYear(totals.value.activityCount, totals.value.prevActivityCount));
 
 const slides = computed<WrappedSlideConfig[]>(() => {
   const { data } = props;

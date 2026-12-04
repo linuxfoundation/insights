@@ -67,13 +67,7 @@ describe('fetchEcosystemWrapped', () => {
 
   test('scopes the summary and rankings to a foundation collection', async () => {
     const { fetchEcosystemWrapped } = await import('./ecosystem-wrapped');
-    const collectionRow = {
-      ...summaryRow,
-      name: 'CNCF',
-      slug: 'cncf',
-      logoUrl: 'cncf.svg',
-      firstContributionYear: 2014,
-    };
+    const collectionRow = { ...summaryRow, name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' };
     mockFetchFromTinybird.mockImplementation(async (path: string) =>
       path.includes('wrapped_collection') ? { data: [collectionRow] } : { data: [] },
     );
@@ -82,8 +76,6 @@ describe('fetchEcosystemWrapped', () => {
 
     expect(wrapped?.collection).toEqual({ name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' });
     expect(wrapped?.totals).not.toHaveProperty('name');
-    expect(wrapped?.firstContributionYear).toBe(2014);
-    expect(wrapped?.totals).not.toHaveProperty('firstContributionYear');
     expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/wrapped_collection.json', {
       collectionSlug: 'cncf',
     });
@@ -103,7 +95,5 @@ describe('fetchEcosystemWrapped', () => {
     const wrapped = await fetchEcosystemWrapped();
 
     expect(wrapped?.topProjects.growth).toEqual([]);
-    // The summary row here has no first contribution year, as before the pipe returns it.
-    expect(wrapped?.firstContributionYear).toBeNull();
   });
 });

@@ -255,7 +255,13 @@ import LfxWrappedNumber from '../components/wrapped-number.vue';
 import LfxWrappedProjectList from '../components/wrapped-project-list.vue';
 import LfxWrappedStory from '../components/wrapped-story.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
-import { MONTH_NAMES, type WrappedSlideConfig, formatGrowth, growthOverLastYear } from '../config/wrapped-themes';
+import {
+  FOUNDATIONS_WITHOUT_GROWTH_LINE,
+  MONTH_NAMES,
+  type WrappedSlideConfig,
+  formatGrowth,
+  growthOverLastYear,
+} from '../config/wrapped-themes';
 
 const props = defineProps<{ data: EcosystemWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
@@ -266,12 +272,9 @@ const storyName = computed(() => collection.value?.name || 'Open source');
 // Mid-sentence the leading article reads wrong ("every The Linux Foundation project").
 const collectionLabel = computed(() => collection.value?.name.replace(/^The /, '') || '');
 const activityGrowth = computed(() =>
-  growthOverLastYear(
-    totals.value.activityCount,
-    totals.value.prevActivityCount,
-    props.data.year,
-    props.data.firstContributionYear,
-  ),
+  FOUNDATIONS_WITHOUT_GROWTH_LINE.includes(props.data.collection?.slug || '')
+    ? null
+    : growthOverLastYear(totals.value.activityCount, totals.value.prevActivityCount),
 );
 
 const topListCopy = computed<
