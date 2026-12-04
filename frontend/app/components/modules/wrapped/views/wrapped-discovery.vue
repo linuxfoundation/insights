@@ -117,22 +117,6 @@ SPDX-License-Identifier: MIT
         </nuxt-link>
       </section>
 
-      <!-- Foundations -->
-      <section
-        v-if="foundationCards.length"
-        class="mt-20 md:mt-28"
-      >
-        <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Foundations</h2>
-        <p class="wr-line text-lg mt-3 opacity-80">Every project of a foundation, in one story.</p>
-        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
-          <lfx-wrapped-example-card
-            v-for="card in foundationCards"
-            :key="card.slug"
-            :example="card"
-          />
-        </div>
-      </section>
-
       <!-- Examples -->
       <section class="mt-20 md:mt-28">
         <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Start with these</h2>
@@ -159,6 +143,22 @@ SPDX-License-Identifier: MIT
         >
           The examples could not load. Search still works, or refresh the page to try again.
         </p>
+      </section>
+
+      <!-- Foundations -->
+      <section
+        v-if="foundationCards.length"
+        class="mt-20 md:mt-28"
+      >
+        <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Foundations</h2>
+        <p class="wr-line text-lg mt-3 opacity-80">Every project of a foundation, in one story.</p>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+          <lfx-wrapped-example-card
+            v-for="card in foundationCards"
+            :key="card.slug"
+            :example="card"
+          />
+        </div>
       </section>
 
       <!-- How it works -->
