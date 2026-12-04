@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
 import { getRepoNameFromUrl, getRepoSlugFromName } from '~~/server/helpers/repository.helpers';
+import { getBooleanQueryParam } from '~~/server/utils/common';
 import type {
   SearchCollection,
   SearchOrganization,
@@ -30,6 +31,8 @@ export interface SearchResponse {
  * Query Parameters:
  * - query (string, optional): The search term to query collections, projects, repositories, and organizations.
  * - limit (number, optional): The maximum number of results to return (default: 10).
+ * - excludeFoundationProjects (boolean, optional): Drops projects named exactly like a foundation
+ *   collection that groups more than one other project (default: false). Used by the Wrapped search.
  *
  * Response:
  * - projects (Array<SearchResponse>): A list of search results of type "project".
@@ -50,6 +53,7 @@ export interface SearchResponse {
 export default defineEventHandler(async (event) => {
   const query: Record<string, string | number> = getQuery(event);
   const searchQuery = query?.query || '';
+  const excludeFoundationProjects = getBooleanQueryParam(query, 'excludeFoundationProjects', false);
 
   const projects: SearchProject[] = [];
   const repositories: SearchRepository[] = [];
@@ -64,6 +68,7 @@ export default defineEventHandler(async (event) => {
       {
         limit,
         search: searchQuery,
+        ...(excludeFoundationProjects && { excludeFoundationProjects }),
       },
     );
 

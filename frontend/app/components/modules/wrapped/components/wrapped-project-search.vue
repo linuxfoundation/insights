@@ -106,7 +106,9 @@ const fetchProjects = async () => {
     return;
   }
   try {
-    const result = await $fetch<SearchResults>('/api/search', { query: { query } });
+    const result = await $fetch<SearchResults>('/api/search', {
+      query: { query, excludeFoundationProjects: true },
+    });
     // A slower earlier request must not overwrite the results of a newer one.
     if (current !== requestId) return;
     projects.value = result.projects;
