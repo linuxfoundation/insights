@@ -140,6 +140,14 @@ const ProjectListQuery = Type.Object({
         'Case-insensitive text to find in the project name, matched literally. Empty means no filter.',
     }),
   ),
+  sourceId: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: 100,
+      description:
+        'LFX identifier of a project, the Salesforce project ID. Keeps only the project with this `sourceId`, matched exactly.',
+    }),
+  ),
   ...PaginationQuery.properties,
 });
 
@@ -237,6 +245,7 @@ const projectRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           'Returns the projects in Insights, one page at a time, with the fields `GET /v1-alpha/projects/{slug}` returns. ' +
           '`sourceId` is the identifier of each project in LFX. ' +
           '`search` keeps the projects whose name contains it, ignoring case. ' +
+          '`sourceId` keeps the project with that LFX identifier, so a caller holding an LFX project can find it in Insights; the page is empty when no project has it. ' +
           'Projects are sorted by `name`, and those with the same name by an internal ID, so they keep their order from one page to the next. ' +
           'Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.',
         querystring: ProjectListQuery,
@@ -247,6 +256,8 @@ const projectRoutes: FastifyPluginAsyncTypebox = async (scope) => {
       const page = requestedPage(request.query);
       const rows = await fetchPipe<ProjectRow>(request, pipePath, {
         search: request.query.search ? escapeLike(request.query.search) : undefined,
+        // Matched exactly by the pipe, so it is sent as given, without LIKE escaping.
+        sourceId: request.query.sourceId,
         orderByField: 'name',
         orderByDirection: 'asc',
         ...pipeWindow(page),
