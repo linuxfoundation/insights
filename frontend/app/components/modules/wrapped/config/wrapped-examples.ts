@@ -1,12 +1,23 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import type { RouteLocationRaw } from 'vue-router';
+
 import { LfxRoutes } from '~/components/shared/types/routes';
-import type { EcosystemWrapped, WrappedTopProject } from '~~/types/wrapped/wrapped.types';
+import type {
+  EcosystemWrapped,
+  WrappedFoundation,
+  WrappedTopProject,
+} from '~~/types/wrapped/wrapped.types';
 
 import { type WrappedThemeName, formatGrowth } from './wrapped-themes';
 
+// One card on the discovery page; it opens the Wrapped story of a project or a foundation.
 export interface WrappedExample {
-  project: WrappedTopProject;
+  name: string;
+  slug: string;
+  // An empty string shows the placeholder avatar; null leaves the avatar out.
+  logoUrl: string | null;
+  to: RouteLocationRaw;
   label: string;
   stat: string;
   theme: WrappedThemeName;
@@ -29,8 +40,10 @@ export const foundationWrappedRoute = (slug: string) =>
     ? { name: LfxRoutes.WRAPPED_LINUX_FOUNDATION }
     : { name: LfxRoutes.WRAPPED_FOUNDATION, params: { slug } };
 
-// Foundation collections offered on the discovery page; each opens /wrapped/foundation/<slug>.
-export const POPULAR_WRAPPED_FOUNDATIONS = [
+// Foundation collections shown as cards on the discovery page, under short display names.
+// Search covers every foundation with a story, not only these.
+export const FEATURED_WRAPPED_FOUNDATIONS = [
+  { name: 'The Linux Foundation', slug: LINUX_FOUNDATION_COLLECTION_SLUG },
   { name: 'CNCF', slug: 'cncf' },
   { name: 'PyTorch Foundation', slug: 'pytorch' },
   { name: 'OpenJS Foundation', slug: 'ojsf' },
@@ -39,6 +52,9 @@ export const POPULAR_WRAPPED_FOUNDATIONS = [
   { name: 'FINOS', slug: 'finos' },
   { name: 'LF Energy', slug: 'lfenergy' },
   { name: 'Agentic AI Foundation', slug: 'agentic-ai-foundation-(aaif)' },
+  { name: 'LF Decentralized Trust', slug: 'lf-decentralized-trust' },
+  { name: 'Open Mainframe Project', slug: 'open-mainframe-project' },
+  { name: 'Academy Software Foundation', slug: 'academy-software-foundation' },
 ];
 
 const CARD_THEMES: WrappedThemeName[] = ['violet', 'amber', 'emerald', 'sky', 'rose', 'night'];
@@ -89,7 +105,10 @@ export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): Wrapped
       if (examples.length >= limit) return examples;
       seen.add(project.slug);
       examples.push({
-        project,
+        name: project.name,
+        slug: project.slug,
+        logoUrl: project.logoUrl,
+        to: { name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } },
         label: ranking.label,
         stat: ranking.stat(project),
         theme: CARD_THEMES[examples.length % CARD_THEMES.length]!,
@@ -97,4 +116,43 @@ export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): Wrapped
     }
   }
   return examples;
+}
+
+const plural = (value: number, noun: string) => `${count(value)} ${noun}${value === 1 ? '' : 's'}`;
+
+// Cards for the featured foundations. Before the list of stories has loaded the cards carry no
+// numbers; once it has, a featured foundation without a story is left out.
+export function buildFoundationCards(foundations?: WrappedFoundation[]): WrappedExample[] {
+  const bySlug = new Map((foundations || []).map((foundation) => [foundation.slug, foundation]));
+  return FEATURED_WRAPPED_FOUNDATIONS.filter(({ slug }) => !foundations || bySlug.has(slug)).map(
+    ({ name, slug }, position) => {
+      const foundation = bySlug.get(slug);
+      return {
+        name,
+        slug,
+        // Collections rarely have a logo, and a row of placeholder avatars says nothing.
+        logoUrl: foundation?.logoUrl || null,
+        to: foundationWrappedRoute(slug),
+        label: foundation ? plural(foundation.activeProjectCount, 'project') : 'Foundation',
+        stat: foundation ? plural(foundation.activityCount, 'contribution') : '',
+        theme: CARD_THEMES[position % CARD_THEMES.length]!,
+      };
+    },
+  );
+}
+
+// Foundations whose name or slug contains the query; the list arrives busiest first and keeps that order.
+export function searchWrappedFoundations(
+  foundations: WrappedFoundation[],
+  query: string,
+  limit = 3,
+): WrappedFoundation[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return [];
+  return foundations
+    .filter(
+      ({ name, slug }) =>
+        name.toLowerCase().includes(needle) || slug.toLowerCase().includes(needle),
+    )
+    .slice(0, limit);
 }

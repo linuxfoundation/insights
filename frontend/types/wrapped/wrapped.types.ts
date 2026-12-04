@@ -103,3 +103,13 @@ export interface EcosystemWrapped {
     growth: WrappedTopProject[];
   };
 }
+
+// One foundation collection that has a Wrapped story, as listed on the discovery page and in its search.
+export interface WrappedFoundation {
+  name: string;
+  slug: string;
+  logoUrl: string;
+  activityCount: number;
+  contributorCount: number;
+  activeProjectCount: number;
+}

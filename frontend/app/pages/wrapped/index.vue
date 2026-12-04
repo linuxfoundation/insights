@@ -5,6 +5,7 @@ SPDX-License-Identifier: MIT
 <template>
   <lfx-wrapped-discovery
     :data="data"
+    :foundations="foundations"
     :loading="isPending"
   />
 </template>
@@ -19,12 +20,14 @@ import LfxWrappedDiscovery from '~/components/modules/wrapped/views/wrapped-disc
 
 definePageMeta({ layout: false });
 
-const description = `Search any open source project on LFX Insights and see its ${WRAPPED_YEAR} story: contributions, new contributors, top organizations and rankings.`;
+const description = `Search any open source project or foundation on LFX Insights and see its ${WRAPPED_YEAR} story: contributions, new contributors, top organizations and rankings.`;
 
 useWrappedPage(`${WRAPPED_YEAR} Wrapped: your project's year in open source | LFX Insights`, description);
 
 const { data, isPending, suspense } = WRAPPED_API_SERVICE.fetchEcosystemWrapped();
+const { data: foundations, suspense: foundationsSuspense } = WRAPPED_API_SERVICE.fetchWrappedFoundations();
 
 // Rendering the totals and examples on the server keeps them in the HTML that crawlers and link previews read.
 onServerPrefetch(() => suspense().catch(() => undefined));
+onServerPrefetch(() => foundationsSuspense().catch(() => undefined));
 </script>

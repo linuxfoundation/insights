@@ -11,8 +11,8 @@ SPDX-License-Identifier: MIT
   >
     <lfx-input
       v-model="search"
-      placeholder="Search for your project"
-      aria-label="Search for a project"
+      placeholder="Search for your project or foundation"
+      aria-label="Search for a project or foundation"
       autocomplete="off"
       @update:model-value="onInput"
     >
@@ -35,9 +35,9 @@ SPDX-License-Identifier: MIT
       class="absolute z-20 top-full inset-x-0 mt-2 p-2 rounded-2xl bg-white text-neutral-900 shadow-xl text-left"
     >
       <nuxt-link
-        v-for="(project, position) in projects"
-        :key="project.slug"
-        :to="{ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } }"
+        v-for="(result, position) in results"
+        :key="result.key"
+        :to="result.to"
         class="flex items-center gap-3 px-3 py-2.5 rounded-xl"
         :class="position === activeIndex ? 'bg-neutral-100' : ''"
         @mouseenter="activeIndex = position"
@@ -45,9 +45,15 @@ SPDX-License-Identifier: MIT
         <lfx-avatar
           type="project"
           size="small"
-          :src="project.logo || undefined"
+          :src="result.logo || undefined"
         />
-        <span class="text-base font-medium truncate">{{ project.name }}</span>
+        <span class="text-base font-medium truncate">{{ result.name }}</span>
+        <span
+          v-if="result.isFoundation"
+          class="shrink-0 rounded-full border border-neutral-300 px-2 py-0.5 text-xs font-medium text-neutral-600"
+        >
+          Foundation
+        </span>
         <span class="ml-auto shrink-0 flex items-center gap-1.5 text-sm text-neutral-500">
           <lfx-icon
             name="gift"
@@ -57,13 +63,13 @@ SPDX-License-Identifier: MIT
         </span>
       </nuxt-link>
       <p
-        v-if="!projects.length"
+        v-if="!results.length"
         class="px-3 py-4 text-sm text-neutral-500"
       >
         {{
           failed
             ? 'Search is unavailable right now. Try again in a moment.'
-            : `No project matches “${searchQuery}”. Try its GitHub organization or a shorter name.`
+            : `No project or foundation matches “${searchQuery}”. Try its GitHub organization or a shorter name.`
         }}
       </p>
     </div>
@@ -75,6 +81,7 @@ import { onClickOutside } from '@vueuse/core';
 import { debounce } from 'lodash-es';
 import { navigateTo } from 'nuxt/app';
 import { computed, ref } from 'vue';
+import type { RouteLocationRaw } from 'vue-router';
 
 import { LfxRoutes } from '~/components/shared/types/routes';
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
@@ -82,6 +89,20 @@ import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxInput from '~/components/uikit/input/input.vue';
 import LfxSpinner from '~/components/uikit/spinner/spinner.vue';
 import type { SearchProject, SearchResults } from '~~/types/search';
+import type { WrappedFoundation } from '~~/types/wrapped/wrapped.types';
+
+import { foundationWrappedRoute, searchWrappedFoundations } from '../config/wrapped-examples';
+
+interface WrappedSearchResult {
+  key: string;
+  name: string;
+  logo: string | null;
+  to: RouteLocationRaw;
+  isFoundation: boolean;
+}
+
+// Every foundation with a Wrapped story; the page loads the list once and matches are found locally.
+const props = defineProps<{ foundations?: WrappedFoundation[] }>();
 
 const rootRef = ref<HTMLElement | null>(null);
 const search = ref('');
@@ -91,6 +112,24 @@ const activeIndex = ref(0);
 const loading = ref(false);
 const failed = ref(false);
 const isOpen = ref(false);
+
+// Foundations come first: there are few of them, and a project often shares its foundation's name.
+const results = computed<WrappedSearchResult[]>(() => [
+  ...searchWrappedFoundations(props.foundations || [], searchQuery.value).map((foundation) => ({
+    key: `foundation-${foundation.slug}`,
+    name: foundation.name,
+    logo: foundation.logoUrl,
+    to: foundationWrappedRoute(foundation.slug),
+    isFoundation: true,
+  })),
+  ...projects.value.map((project) => ({
+    key: `project-${project.slug}`,
+    name: project.name,
+    logo: project.logo,
+    to: { name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } },
+    isFoundation: false,
+  })),
+]);
 
 const showResults = computed(() => isOpen.value && searchQuery.value.length > 0 && !loading.value);
 
@@ -133,18 +172,18 @@ const onKeydown = (event: KeyboardEvent) => {
     isOpen.value = false;
     return;
   }
-  if (!showResults.value || !projects.value.length) return;
+  if (!showResults.value || !results.value.length) return;
   if (event.key === 'ArrowDown') {
     event.preventDefault();
-    activeIndex.value = (activeIndex.value + 1) % projects.value.length;
+    activeIndex.value = (activeIndex.value + 1) % results.value.length;
   } else if (event.key === 'ArrowUp') {
     event.preventDefault();
-    activeIndex.value = (activeIndex.value - 1 + projects.value.length) % projects.value.length;
+    activeIndex.value = (activeIndex.value - 1 + results.value.length) % results.value.length;
   } else if (event.key === 'Enter') {
-    const project = projects.value[activeIndex.value];
-    if (!project) return;
+    const result = results.value[activeIndex.value];
+    if (!result) return;
     event.preventDefault();
-    navigateTo({ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } });
+    navigateTo(result.to);
   }
 };
 

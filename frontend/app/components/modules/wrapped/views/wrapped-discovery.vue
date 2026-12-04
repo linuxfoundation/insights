@@ -57,6 +57,7 @@ SPDX-License-Identifier: MIT
         </p>
         <lfx-wrapped-project-search
           class="mt-10 z-10 wr-in"
+          :foundations="props.foundations"
           style="--d: 3"
         />
         <p
@@ -118,24 +119,18 @@ SPDX-License-Identifier: MIT
       </section>
 
       <!-- Foundations -->
-      <section class="mt-20 md:mt-28">
+      <section
+        v-if="foundationCards.length"
+        class="mt-20 md:mt-28"
+      >
         <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Foundations</h2>
         <p class="wr-line text-lg mt-3 opacity-80">Every project of a foundation, in one story.</p>
-        <div class="mt-8 flex flex-wrap items-center gap-3">
-          <nuxt-link
-            :to="foundationWrappedRoute(LINUX_FOUNDATION_COLLECTION_SLUG)"
-            class="rounded-full bg-white px-5 py-2.5 text-base font-semibold text-brand-900 transition-transform hover:scale-105"
-          >
-            The Linux Foundation
-          </nuxt-link>
-          <nuxt-link
-            v-for="foundation in POPULAR_WRAPPED_FOUNDATIONS"
-            :key="foundation.slug"
-            :to="foundationWrappedRoute(foundation.slug)"
-            class="rounded-full border border-white/25 px-5 py-2.5 text-base font-medium transition-colors hover:bg-white/10"
-          >
-            {{ foundation.name }}
-          </nuxt-link>
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+          <lfx-wrapped-example-card
+            v-for="card in foundationCards"
+            :key="card.slug"
+            :example="card"
+          />
         </div>
       </section>
 
@@ -147,7 +142,7 @@ SPDX-License-Identifier: MIT
           <template v-if="props.data">
             <lfx-wrapped-example-card
               v-for="example in examples"
-              :key="example.project.slug"
+              :key="example.slug"
               :example="example"
             />
           </template>
@@ -203,25 +198,19 @@ import { formatNumber, formatNumberShort } from '~/components/shared/utils/forma
 import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxSkeleton from '~/components/uikit/skeleton/skeleton.vue';
-import type { EcosystemWrapped } from '~~/types/wrapped/wrapped.types';
+import type { EcosystemWrapped, WrappedFoundation } from '~~/types/wrapped/wrapped.types';
 
 import LfxWrappedExampleCard from '../components/wrapped-example-card.vue';
 import LfxWrappedProjectSearch from '../components/wrapped-project-search.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
-import {
-  LINUX_FOUNDATION_COLLECTION_SLUG,
-  POPULAR_WRAPPED_FOUNDATIONS,
-  POPULAR_WRAPPED_PROJECTS,
-  buildWrappedExamples,
-  foundationWrappedRoute,
-} from '../config/wrapped-examples';
+import { POPULAR_WRAPPED_PROJECTS, buildFoundationCards, buildWrappedExamples } from '../config/wrapped-examples';
 import { WRAPPED_YEAR, wrappedThemes } from '../config/wrapped-themes';
 
 const STEPS = [
   {
     icon: 'magnifying-glass',
     title: 'Find your project',
-    text: 'Search by project name. Every project tracked on LFX Insights with contributions this year has a Wrapped.',
+    text: 'Search by project or foundation name. Every project tracked on LFX Insights with contributions this year has a Wrapped.',
   },
   {
     icon: 'play',
@@ -235,7 +224,11 @@ const STEPS = [
   },
 ];
 
-const props = defineProps<{ data?: EcosystemWrapped; loading: boolean }>();
+const props = defineProps<{
+  data?: EcosystemWrapped;
+  foundations?: WrappedFoundation[];
+  loading: boolean;
+}>();
 
 if (import.meta.client) {
   await import('@linuxfoundation/lfx-ui-core');
@@ -244,6 +237,8 @@ if (import.meta.client) {
 const heroTheme = wrappedThemes.ink;
 
 const examples = computed(() => (props.data ? buildWrappedExamples(props.data) : []));
+
+const foundationCards = computed(() => buildFoundationCards(props.foundations));
 
 const ecosystemStats = computed(() => {
   if (!props.data) return [];

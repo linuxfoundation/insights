@@ -314,4 +314,5 @@ export const ROUTE_QUERIES: Record<string, ReadQuery> = {
   '/api/wrapped/ecosystem': {},
   '/api/wrapped/project/:slug': {},
   '/api/wrapped/foundation/:slug': {},
+  '/api/wrapped/foundations': {},
 };
