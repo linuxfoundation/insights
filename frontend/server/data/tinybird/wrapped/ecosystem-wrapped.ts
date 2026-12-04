@@ -13,15 +13,26 @@ type TinybirdWrappedEcosystem = WrappedTotals & {
   year: number;
   activeProjectCount: number;
   monthlyActivityCounts: number[];
+  name?: string;
+  slug?: string;
+  logoUrl?: string;
 };
 
 const TOP_PROJECT_METRICS = ['activity', 'contributors', 'newContributors', 'growth'] as const;
 
-export async function fetchEcosystemWrapped(): Promise<EcosystemWrapped | null> {
+// Without a collection slug the story covers every project; with one, a single foundation collection.
+export async function fetchEcosystemWrapped(
+  collectionSlug?: string,
+): Promise<EcosystemWrapped | null> {
+  const scope = collectionSlug ? { collectionSlug } : {};
   const [summary, ...topProjects] = await Promise.all([
-    fetchFromTinybird<TinybirdWrappedEcosystem[]>('/v0/pipes/wrapped_ecosystem.json', {}),
+    fetchFromTinybird<TinybirdWrappedEcosystem[]>(
+      collectionSlug ? '/v0/pipes/wrapped_collection.json' : '/v0/pipes/wrapped_ecosystem.json',
+      scope,
+    ),
     ...TOP_PROJECT_METRICS.map((metric) =>
       fetchFromTinybird<WrappedTopProject[]>('/v0/pipes/wrapped_top_projects.json', {
+        ...scope,
         metric,
         limit: 5,
       }),
@@ -31,7 +42,7 @@ export async function fetchEcosystemWrapped(): Promise<EcosystemWrapped | null> 
   const row = summary.data?.[0];
   if (!row) return null;
 
-  const { year, monthlyActivityCounts, ...totals } = row;
+  const { year, monthlyActivityCounts, name, slug, logoUrl, ...totals } = row;
   const monthly = toCompletedMonths(monthlyActivityCounts);
   const [activity, contributors, newContributors, growth] = topProjects.map(
     (response) => response.data || [],
@@ -39,6 +50,9 @@ export async function fetchEcosystemWrapped(): Promise<EcosystemWrapped | null> 
 
   return {
     year,
+    ...(collectionSlug && {
+      collection: { name: name || '', slug: slug || collectionSlug, logoUrl: logoUrl || '' },
+    }),
     totals,
     monthly,
     busiestMonth: pickBusiestMonth(monthly),

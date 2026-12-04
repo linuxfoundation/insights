@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { LfxRoutes } from '~/components/shared/types/routes';
 import type { EcosystemWrapped, WrappedTopProject } from '~~/types/wrapped/wrapped.types';
 
 import { type WrappedThemeName, formatGrowth } from './wrapped-themes';
@@ -18,6 +19,26 @@ export const POPULAR_WRAPPED_PROJECTS = [
   { name: 'PyTorch', slug: 'ptproject' },
   { name: 'OpenTelemetry', slug: 'opentelemetry' },
   { name: 'Envoy', slug: 'envoy' },
+];
+
+export const LINUX_FOUNDATION_COLLECTION_SLUG = 'tlf';
+
+// The Linux Foundation story has its own short URL, /wrapped/linux-foundation.
+export const foundationWrappedRoute = (slug: string) =>
+  slug === LINUX_FOUNDATION_COLLECTION_SLUG
+    ? { name: LfxRoutes.WRAPPED_LINUX_FOUNDATION }
+    : { name: LfxRoutes.WRAPPED_FOUNDATION, params: { slug } };
+
+// Foundation collections offered on the discovery page; each opens /wrapped/foundation/<slug>.
+export const POPULAR_WRAPPED_FOUNDATIONS = [
+  { name: 'CNCF', slug: 'cncf' },
+  { name: 'PyTorch Foundation', slug: 'pytorch' },
+  { name: 'OpenJS Foundation', slug: 'ojsf' },
+  { name: 'LF AI & Data', slug: 'lf-ai-foundation' },
+  { name: 'OpenSSF', slug: 'openssf' },
+  { name: 'FINOS', slug: 'finos' },
+  { name: 'LF Energy', slug: 'lfenergy' },
+  { name: 'Agentic AI Foundation', slug: 'agentic-ai-foundation-(aaif)' },
 ];
 
 const CARD_THEMES: WrappedThemeName[] = ['violet', 'amber', 'emerald', 'sky', 'rose', 'night'];

@@ -14,6 +14,7 @@ export interface Collection {
   slug: string;
   description: string;
   isLf: boolean;
+  categoryId?: string | null;
   projectCount: number;
   repositoryCount: number;
   featuredProjects: CollectionFeaturedProject[];

@@ -15,6 +15,15 @@ class WrappedApiService {
     });
   }
 
+  fetchFoundationWrapped(slug: ComputedRef<string>) {
+    return useQuery<EcosystemWrapped>({
+      queryKey: computed(() => [TanstackKey.WRAPPED_FOUNDATION, slug.value]),
+      queryFn: () =>
+        $fetch<EcosystemWrapped>(`/api/wrapped/foundation/${encodeURIComponent(slug.value)}`),
+      retry: false,
+    });
+  }
+
   fetchEcosystemWrapped() {
     return useQuery<EcosystemWrapped>({
       queryKey: [TanstackKey.WRAPPED_ECOSYSTEM],

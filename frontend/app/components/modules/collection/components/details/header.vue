@@ -223,6 +223,18 @@ SPDX-License-Identifier: MIT
                 <lfx-icon name="pencil" />
                 Edit Collection
               </lfx-button>
+              <nuxt-link
+                v-if="isFoundation && props.collection"
+                :to="foundationWrappedRoute(props.collection.slug)"
+              >
+                <lfx-button
+                  type="primary"
+                  class="!rounded-full !text-nowrap"
+                >
+                  <lfx-icon name="gift" />
+                  2026 Wrapped
+                </lfx-button>
+              </nuxt-link>
               <like-button
                 v-if="props.type !== CollectionTypeEnum.MY_COLLECTIONS"
                 :collection="props.collection"
@@ -395,6 +407,7 @@ import { useAuthStore } from '~/components/modules/auth/store/auth.store';
 import { COLLECTIONS_API_SERVICE } from '~/components/modules/collection/services/collections.api.service';
 import { useDuplicateCollectionStore } from '~/components/modules/collection/store/duplicate-collection.store';
 import { useEditCollectionStore } from '~/components/modules/collection/store/edit-collection.store';
+import { foundationWrappedRoute } from '~/components/modules/wrapped/config/wrapped-examples';
 import CollectionOwner from '~/components/shared/components/collection-owner.vue';
 import LikeButton from '~/components/shared/components/like-button.vue';
 import { useConfirmStore } from '~/components/shared/modules/confirm/store/confirm.store';
@@ -449,6 +462,11 @@ const props = defineProps<{
   metrics?: CollectionMetrics;
   metricsLoading?: boolean;
 }>();
+
+// Curated collections without a category are the LF foundation groups that have a Wrapped story.
+const isFoundation = computed(
+  () => props.type === CollectionTypeEnum.CURATED && !!props.collection && !props.collection.categoryId,
+);
 
 const emit = defineEmits<{
   (e: 'update:onlyLfProjects', value: boolean): void;
