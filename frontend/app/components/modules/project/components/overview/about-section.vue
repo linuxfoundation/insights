@@ -4,6 +4,11 @@ SPDX-License-Identifier: MIT
 -->
 <template>
   <div class="flex flex-col gap-6">
+    <lfx-wrapped-widget
+      v-if="project"
+      :slug="project.slug"
+      :name="project.name"
+    />
     <lfx-badges />
     <lfx-project-about-section-loading :is-loading="isProjectLoading">
       <lfx-project-about-software-value />
@@ -28,6 +33,7 @@ import { storeToRefs } from 'pinia';
 
 import LfxBadges from '~/components/modules/badges/components/badges.vue';
 import LfxProjectAboutSectionConnectedPlatforms from '~/components/modules/project/components/overview/about-section/connected-platforms.vue';
+import LfxWrappedWidget from '~/components/modules/wrapped/components/wrapped-widget.vue';
 import { useProjectStore } from '~~/app/components/modules/project/store/project.store';
 
 import LfxProjectAboutSectionLoading from './about-section/about-section-loading.vue';

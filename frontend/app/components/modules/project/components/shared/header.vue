@@ -115,18 +115,6 @@ SPDX-License-Identifier: MIT
                 title="Share"
                 @click="share()"
               />
-              <nuxt-link
-                v-if="props.project"
-                :to="{ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: props.project.slug } }"
-              >
-                <lfx-button
-                  type="primary"
-                  class="!rounded-full !text-nowrap"
-                >
-                  <lfx-icon name="gift" />
-                  2026 Wrapped
-                </lfx-button>
-              </nuxt-link>
               <lfx-button
                 v-if="hasLfxInsightsPermission"
                 type="tertiary"
@@ -210,19 +198,6 @@ SPDX-License-Identifier: MIT
                 />
                 <p class="text-xs whitespace-nowrap">Share</p>
               </div>
-              <template v-if="props.project">
-                <div class="border-l border-neutral-200 my-1" />
-                <nuxt-link
-                  :to="{ name: LfxRoutes.WRAPPED_PROJECT, params: { slug: props.project.slug } }"
-                  class="flex items-center py-1.5 px-3 gap-1.5"
-                >
-                  <lfx-icon
-                    name="gift"
-                    :size="14"
-                  />
-                  <p class="text-xs whitespace-nowrap">Wrapped</p>
-                </nuxt-link>
-              </template>
               <div class="border-l border-neutral-200 my-1" />
               <div
                 class="flex items-center py-1.5 px-3 gap-1.5 cursor-pointer"
