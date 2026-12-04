@@ -106,6 +106,16 @@ export const RANK_METRIC_LABELS: Record<WrappedRankMetric, string> = {
 export const percentChange = (current: number, previous: number): number | null =>
   previous > 0 ? Math.round((current / previous - 1) * 100) : null;
 
+// The growth line on the contributions slide; a decline is left unsaid.
+export const growthOverLastYear = (current: number, previous: number): number | null => {
+  const change = percentChange(current, previous);
+  return change !== null && change > 0 ? change : null;
+};
+
+// Foundations formed too recently for a comparison with the previous year to mean much: their
+// projects predate them, so the growth mostly reflects projects joining.
+export const FOUNDATIONS_WITHOUT_GROWTH_LINE = ['agentic-ai-foundation-(aaif)'];
+
 // Multipliers read better than five-digit percentages for projects that exploded from a small base.
 export const formatGrowth = (growth: number, year: number): string =>
   growth >= 1
