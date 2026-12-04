@@ -50,6 +50,19 @@ export function canonicalQuery(query: Query, spec: ReadQuery): string {
   return canonical.toString();
 }
 
+const TRACKING_PARAM = /^(utm_.+|_hsenc|_hsmi|gclid|fbclid)$/;
+
+// Campaign links carry a unique token per recipient, so pages drop them from the cache key.
+function stripTrackingParams(event: H3Event) {
+  const [path, search] = event.path.split('?');
+  if (!search) return;
+  const params = [...new URLSearchParams(search)];
+  const kept = params.filter(([key]) => !TRACKING_PARAM.test(key));
+  if (kept.length === params.length) return;
+  const query = new URLSearchParams(kept).toString();
+  (event.node.req as { originalUrl?: string }).originalUrl = query ? `${path}?${query}` : path;
+}
+
 // Runs before the route cache; Nitro keys it on originalUrl, the only URL field h3 keeps across layers.
 export default defineEventHandler((event: H3Event) => {
   if (event.method !== 'GET' && event.method !== 'HEAD') return;
@@ -62,7 +75,10 @@ export default defineEventHandler((event: H3Event) => {
     throw createError({ statusCode: 400, statusMessage: 'Invalid path' });
   }
   const spec = ROUTES.find(([pattern]) => pattern.test(pathname))?.[1];
-  if (!spec) return;
+  if (!spec) {
+    if (!pathname.startsWith('/api/')) stripTrackingParams(event);
+    return;
+  }
 
   const query = canonicalQuery(getQuery(event) as Query, spec);
   (event.node.req as { originalUrl?: string }).originalUrl = query

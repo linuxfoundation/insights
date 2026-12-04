@@ -48,6 +48,7 @@ describe('route cache query middleware with the real Nitro cache', () => {
     const router = h3.createRouter();
     router.get('/api/search', handler);
     router.get('/api/leaderboard/:type', handler);
+    router.get('/project/:slug', handler);
     const app = h3.createApp();
     app.use(middleware);
     app.use(router.handler);
@@ -90,6 +91,27 @@ describe('route cache query middleware with the real Nitro cache', () => {
     expect(res.status).toBe(400);
     expect(seen).toHaveLength(0);
     expect(await storage.getKeys()).toEqual([]);
+  });
+
+  it('keys page requests that differ only in campaign tracking params together', async () => {
+    for (const url of [
+      '/project/cncf',
+      '/project/cncf?utm_source=email&_hsenc=a1',
+      '/project/cncf?_hsenc=b2&utm_campaign=x&_hsmi=9',
+      '/project/cncf?gclid=c3&fbclid=d4',
+    ]) {
+      expect((await get(url)).status, url).toBe(200);
+    }
+
+    expect(await storage.getKeys()).toHaveLength(1);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('keeps page params other than tracking ones in the key', async () => {
+    await get('/project/cncf?repos=a&_hsenc=a1');
+    await get('/project/cncf?repos=b&_hsenc=a1');
+
+    expect(await storage.getKeys()).toHaveLength(2);
   });
 
   it('keeps requests the handler answers differently apart', async () => {
