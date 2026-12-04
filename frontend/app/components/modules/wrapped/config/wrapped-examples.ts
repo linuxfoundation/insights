@@ -3,6 +3,10 @@
 import type { RouteLocationRaw } from 'vue-router';
 
 import { LfxRoutes } from '~/components/shared/types/routes';
+import {
+  FEATURED_WRAPPED_FOUNDATIONS,
+  LINUX_FOUNDATION_COLLECTION_SLUG,
+} from '~~/config/wrapped-foundations';
 import type {
   EcosystemWrapped,
   WrappedFoundation,
@@ -10,6 +14,8 @@ import type {
 } from '~~/types/wrapped/wrapped.types';
 
 import { type WrappedThemeName, formatGrowth } from './wrapped-themes';
+
+export { FEATURED_WRAPPED_FOUNDATIONS, LINUX_FOUNDATION_COLLECTION_SLUG };
 
 // One card on the discovery page; it opens the Wrapped story of a project or a foundation.
 export interface WrappedExample {
@@ -32,30 +38,11 @@ export const POPULAR_WRAPPED_PROJECTS = [
   { name: 'Envoy', slug: 'envoy' },
 ];
 
-export const LINUX_FOUNDATION_COLLECTION_SLUG = 'tlf';
-
 // The Linux Foundation story has its own short URL, /wrapped/linux-foundation.
 export const foundationWrappedRoute = (slug: string) =>
   slug === LINUX_FOUNDATION_COLLECTION_SLUG
     ? { name: LfxRoutes.WRAPPED_LINUX_FOUNDATION }
     : { name: LfxRoutes.WRAPPED_FOUNDATION, params: { slug } };
-
-// Foundation collections shown as cards on the discovery page, under short display names.
-// Search covers every foundation with a story, not only these.
-export const FEATURED_WRAPPED_FOUNDATIONS = [
-  { name: 'The Linux Foundation', slug: LINUX_FOUNDATION_COLLECTION_SLUG },
-  { name: 'CNCF', slug: 'cncf' },
-  { name: 'PyTorch Foundation', slug: 'pytorch' },
-  { name: 'OpenJS Foundation', slug: 'ojsf' },
-  { name: 'LF AI & Data', slug: 'lf-ai-foundation' },
-  { name: 'OpenSSF', slug: 'openssf' },
-  { name: 'FINOS', slug: 'finos' },
-  { name: 'LF Energy', slug: 'lfenergy' },
-  { name: 'Agentic AI Foundation', slug: 'agentic-ai-foundation-(aaif)' },
-  { name: 'LF Decentralized Trust', slug: 'lf-decentralized-trust' },
-  { name: 'Open Mainframe Project', slug: 'open-mainframe-project' },
-  { name: 'Academy Software Foundation', slug: 'academy-software-foundation' },
-];
 
 const CARD_THEMES: WrappedThemeName[] = ['violet', 'amber', 'emerald', 'sky', 'rose', 'night'];
 
@@ -139,20 +126,4 @@ export function buildFoundationCards(foundations?: WrappedFoundation[]): Wrapped
       };
     },
   );
-}
-
-// Foundations whose name or slug contains the query; the list arrives busiest first and keeps that order.
-export function searchWrappedFoundations(
-  foundations: WrappedFoundation[],
-  query: string,
-  limit = 3,
-): WrappedFoundation[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [];
-  return foundations
-    .filter(
-      ({ name, slug }) =>
-        name.toLowerCase().includes(needle) || slug.toLowerCase().includes(needle),
-    )
-    .slice(0, limit);
 }

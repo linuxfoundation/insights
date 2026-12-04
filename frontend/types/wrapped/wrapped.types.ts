@@ -104,7 +104,7 @@ export interface EcosystemWrapped {
   };
 }
 
-// One foundation collection that has a Wrapped story, as listed on the discovery page and in its search.
+// The numbers on one foundation card of the discovery page.
 export interface WrappedFoundation {
   name: string;
   slug: string;

@@ -12,7 +12,6 @@ import {
   FEATURED_WRAPPED_FOUNDATIONS,
   buildFoundationCards,
   buildWrappedExamples,
-  searchWrappedFoundations,
 } from './wrapped-examples';
 
 const project = (slug: string, value: number): WrappedTopProject => ({
@@ -78,8 +77,6 @@ const foundation = (slug: string, name: string, activityCount: number): WrappedF
 const foundations = [
   foundation('tlf', 'The Linux Foundation', 9000),
   foundation('cncf', 'Cloud Native Computing Foundation (CNCF)', 4000),
-  foundation('lfeurope', 'Linux Foundation Europe', 300),
-  foundation('hpsf', 'High Performance Software Foundation (HPSF)', 200),
 ];
 
 describe('buildFoundationCards', () => {
@@ -108,25 +105,5 @@ describe('buildFoundationCards', () => {
       name: 'CNCF',
       to: { name: 'wrapped-foundation-slug', params: { slug: 'cncf' } },
     });
-  });
-});
-
-describe('searchWrappedFoundations', () => {
-  it('matches the name or the slug, ignoring case', () => {
-    expect(searchWrappedFoundations(foundations, 'CNCF').map(({ slug }) => slug)).toEqual(['cncf']);
-    expect(searchWrappedFoundations(foundations, 'lfeu').map(({ slug }) => slug)).toEqual([
-      'lfeurope',
-    ]);
-  });
-
-  it('keeps the busiest-first order and stops at the limit', () => {
-    expect(searchWrappedFoundations(foundations, 'foundation', 2).map(({ slug }) => slug)).toEqual([
-      'tlf',
-      'cncf',
-    ]);
-  });
-
-  it('returns nothing for an empty query', () => {
-    expect(searchWrappedFoundations(foundations, '  ')).toEqual([]);
   });
 });

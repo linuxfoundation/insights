@@ -20,7 +20,7 @@ import LfxWrappedDiscovery from '~/components/modules/wrapped/views/wrapped-disc
 
 definePageMeta({ layout: false });
 
-const description = `Search any open source project or foundation on LFX Insights and see its ${WRAPPED_YEAR} story: contributions, new contributors, top organizations and rankings.`;
+const description = `Search any open source project on LFX Insights and see its ${WRAPPED_YEAR} story: contributions, new contributors, top organizations and rankings.`;
 
 useWrappedPage(`${WRAPPED_YEAR} Wrapped: your project's year in open source | LFX Insights`, description);
 

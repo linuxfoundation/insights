@@ -57,7 +57,6 @@ SPDX-License-Identifier: MIT
         </p>
         <lfx-wrapped-project-search
           class="mt-10 z-10 wr-in"
-          :foundations="props.foundations"
           style="--d: 3"
         />
         <p
@@ -210,7 +209,7 @@ const STEPS = [
   {
     icon: 'magnifying-glass',
     title: 'Find your project',
-    text: 'Search by project or foundation name. Every project tracked on LFX Insights with contributions this year has a Wrapped.',
+    text: 'Search by project name. Every project tracked on LFX Insights with contributions this year has a Wrapped.',
   },
   {
     icon: 'play',
