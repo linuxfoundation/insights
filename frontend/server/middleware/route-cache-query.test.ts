@@ -99,6 +99,10 @@ describe('route cache query middleware with the real Nitro cache', () => {
       '/project/cncf?utm_source=email&_hsenc=a1',
       '/project/cncf?_hsenc=b2&utm_campaign=x&_hsmi=9',
       '/project/cncf?gclid=c3&fbclid=d4',
+      '/project/cncf?mc_cid=e5&mc_eid=f6',
+      '/project/cncf?__hstc=g7&__hssc=h8&__hsfp=i9&hsCtaTracking=j1',
+      '/project/cncf?_gl=k2&_ga=l3&msclkid=m4&li_fat_id=n5',
+      '/project/cncf?gbraid=o6&wbraid=p7&dclid=q8&ttclid=r9&twclid=s1&igshid=t2&yclid=u3',
     ]) {
       expect((await get(url)).status, url).toBe(200);
     }

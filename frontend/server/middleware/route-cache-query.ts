@@ -50,7 +50,8 @@ export function canonicalQuery(query: Query, spec: ReadQuery): string {
   return canonical.toString();
 }
 
-const TRACKING_PARAM = /^(utm_.+|_hsenc|_hsmi|gclid|fbclid)$/;
+const TRACKING_PARAM =
+  /^(utm_.+|_hsenc|_hsmi|__hstc|__hssc|__hsfp|hsCtaTracking|gclid|gbraid|wbraid|dclid|_ga|_gl|fbclid|msclkid|mc_cid|mc_eid|li_fat_id|ttclid|twclid|igshid|yclid)$/;
 
 // Campaign links carry a unique token per recipient, so pages drop them from the cache key.
 function stripTrackingParams(event: H3Event) {
