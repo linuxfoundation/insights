@@ -40,7 +40,11 @@ type TinybirdGeoData = {
   country_code: string;
   contributorCount: number;
 };
-type TinybirdHealthScore = { healthScoreV2: number | null; healthMaxScore: number | null };
+type TinybirdHealthScore = {
+  healthScoreV2: number | null;
+  healthMaxScore: number | null;
+  healthLabel: string | null;
+};
 type TinybirdActivityCount = { activityCount: number };
 
 export function getWrappedDateRange(): { startDate: DateTime; endDate: DateTime } {
@@ -48,6 +52,14 @@ export function getWrappedDateRange(): { startDate: DateTime; endDate: DateTime 
   const yearEnd = DateTime.utc(WRAPPED_YEAR + 1, 1, 1);
   const tomorrow = DateTime.utc().plus({ days: 1 }).startOf('day');
   return { startDate, endDate: tomorrow < yearEnd ? tomorrow : yearEnd };
+}
+
+const SHOWN_HEALTH_LABELS = ['healthy', 'excellent'];
+
+function toShownHealthScore(row?: TinybirdHealthScore): ProjectWrapped['healthScore'] {
+  if (typeof row?.healthScoreV2 !== 'number') return null;
+  if (!SHOWN_HEALTH_LABELS.includes(row.healthLabel ?? '')) return null;
+  return { value: row.healthScoreV2, max: row.healthMaxScore ?? 100 };
 }
 
 // Secondary sources only decorate slides, so a failure drops that slide instead of the whole story.
@@ -160,9 +172,6 @@ export async function fetchProjectWrapped(project: string): Promise<ProjectWrapp
     countryCount: geo ? countries.length : null,
     topCountries: countries.slice(0, 3),
     starsGained: stars?.data?.[0]?.activityCount ?? null,
-    healthScore:
-      typeof health?.data?.[0]?.healthScoreV2 === 'number'
-        ? { value: health.data[0].healthScoreV2, max: health.data[0].healthMaxScore ?? 100 }
-        : null,
+    healthScore: toShownHealthScore(health?.data?.[0]),
   };
 }
