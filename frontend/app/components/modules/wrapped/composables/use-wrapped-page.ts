@@ -7,7 +7,10 @@ const DEFAULT_DESCRIPTION =
   "A project's year in open source on LFX Insights: contributions, new contributors, top organizations and rankings.";
 
 // Display weights are only needed on Wrapped, so they load here instead of globally.
-export function useWrappedPage(title: string, description: string = DEFAULT_DESCRIPTION) {
+export function useWrappedPage(
+  title: string | (() => string),
+  description: string = DEFAULT_DESCRIPTION,
+) {
   useHead({
     link: [
       {

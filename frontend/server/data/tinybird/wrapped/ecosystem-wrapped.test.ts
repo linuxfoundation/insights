@@ -65,6 +65,27 @@ describe('fetchEcosystemWrapped', () => {
     });
   });
 
+  test('scopes the summary and rankings to a foundation collection', async () => {
+    const { fetchEcosystemWrapped } = await import('./ecosystem-wrapped');
+    const collectionRow = { ...summaryRow, name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' };
+    mockFetchFromTinybird.mockImplementation(async (path: string) =>
+      path.includes('wrapped_collection') ? { data: [collectionRow] } : { data: [] },
+    );
+
+    const wrapped = await fetchEcosystemWrapped('cncf');
+
+    expect(wrapped?.collection).toEqual({ name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' });
+    expect(wrapped?.totals).not.toHaveProperty('name');
+    expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/wrapped_collection.json', {
+      collectionSlug: 'cncf',
+    });
+    expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/wrapped_top_projects.json', {
+      collectionSlug: 'cncf',
+      metric: 'growth',
+      limit: 5,
+    });
+  });
+
   test('falls back to empty lists when a top-projects response has no data', async () => {
     const { fetchEcosystemWrapped } = await import('./ecosystem-wrapped');
     mockFetchFromTinybird.mockImplementation(async (path: string) =>

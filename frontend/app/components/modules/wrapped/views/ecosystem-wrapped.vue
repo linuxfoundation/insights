@@ -5,21 +5,31 @@ SPDX-License-Identifier: MIT
 <template>
   <lfx-wrapped-story
     :slides="slides"
-    :title="`Open source ${props.data.year} Wrapped`"
+    :title="`${storyName} ${props.data.year} Wrapped`"
     :year="props.data.year"
-    :file-name="`open-source-${props.data.year}-wrapped`"
+    :file-name="`${props.data.collection?.slug || 'open-source'}-${props.data.year}-wrapped`"
     @close="emit('close')"
   >
     <template #default="{ slide, restart, share }">
       <!-- Intro -->
       <template v-if="slide.key === 'intro'">
-        <p class="wr-line text-xl wr-in">Across every project on LFX Insights</p>
+        <p class="wr-line text-xl wr-in">
+          {{ collection ? `Across every ${collectionLabel} project` : 'Across every project on LFX Insights' }}
+        </p>
         <div class="mt-auto">
+          <lfx-avatar
+            v-if="collection?.logoUrl"
+            class="mb-6 wr-in"
+            type="project"
+            size="xlarge"
+            :src="collection.logoUrl"
+          />
           <h1
-            class="wr-display text-[clamp(3.5rem,16cqw,6rem)] wr-in"
+            class="wr-display wr-in"
+            :class="collection ? 'text-[clamp(2.75rem,12cqw,4.5rem)]' : 'text-[clamp(3.5rem,16cqw,6rem)]'"
             style="--d: 1"
           >
-            Open source, {{ props.data.year }}
+            {{ storyName }}, {{ props.data.year }}
           </h1>
           <lfx-wrapped-year-grid
             class="mt-10"
@@ -30,7 +40,9 @@ SPDX-License-Identifier: MIT
 
       <!-- Contributions -->
       <template v-else-if="slide.key === 'contributions'">
-        <p class="wr-line text-2xl wr-in">This year, open source projects received</p>
+        <p class="wr-line text-2xl wr-in">
+          This year, {{ collection ? `${collectionLabel} projects` : 'open source projects' }} received
+        </p>
         <div class="mt-auto">
           <p
             class="wr-display text-[clamp(4rem,19cqw,7.5rem)] wr-in"
@@ -83,7 +95,9 @@ SPDX-License-Identifier: MIT
               :delay="900"
             />
           </p>
-          <p class="wr-line text-xl mt-3">of them contributed to open source for the first time.</p>
+          <p class="wr-line text-xl mt-3">
+            of them contributed to {{ collection ? `${collectionLabel} projects` : 'open source' }} for the first time.
+          </p>
         </div>
       </template>
 
@@ -178,7 +192,7 @@ SPDX-License-Identifier: MIT
 
       <!-- Summary -->
       <template v-else-if="slide.key === 'summary'">
-        <p class="text-xl font-semibold wr-in">Open source {{ props.data.year }} Wrapped</p>
+        <p class="text-xl font-semibold wr-in">{{ storyName }} {{ props.data.year }} Wrapped</p>
         <lfx-wrapped-year-grid
           class="mt-6"
           small
@@ -222,6 +236,7 @@ SPDX-License-Identifier: MIT
 import { computed } from 'vue';
 
 import { formatNumber, formatNumberShort } from '~/components/shared/utils/formatter';
+import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import type { EcosystemWrapped, WrappedTopProject } from '~~/types/wrapped/wrapped.types';
@@ -237,6 +252,10 @@ const props = defineProps<{ data: EcosystemWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
+const collection = computed(() => props.data.collection);
+const storyName = computed(() => collection.value?.name || 'Open source');
+// Mid-sentence the leading article reads wrong ("every The Linux Foundation project").
+const collectionLabel = computed(() => collection.value?.name.replace(/^The /, '') || '');
 const activityChange = computed(() => percentChange(totals.value.activityCount, totals.value.prevActivityCount));
 
 const topListCopy = computed<

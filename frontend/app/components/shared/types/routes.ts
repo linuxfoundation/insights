@@ -9,6 +9,8 @@ export enum LfxRoutes {
   WRAPPED = 'wrapped',
   WRAPPED_ECOSYSTEM = 'wrapped-open-source',
   WRAPPED_PROJECT = 'wrapped-slug',
+  WRAPPED_FOUNDATION = 'wrapped-foundation-slug',
+  WRAPPED_LINUX_FOUNDATION = 'wrapped-linux-foundation',
   OPENSOURCEINDEX_GROUP = 'open-source-index-group-slug',
   OPENSOURCEINDEX_CATEGORY = 'open-source-index-category-slug',
   COLLECTIONS = 'collection',

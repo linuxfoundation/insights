@@ -117,6 +117,28 @@ SPDX-License-Identifier: MIT
         </nuxt-link>
       </section>
 
+      <!-- Foundations -->
+      <section class="mt-20 md:mt-28">
+        <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Foundations</h2>
+        <p class="wr-line text-lg mt-3 opacity-80">Every project of a foundation, in one story.</p>
+        <div class="mt-8 flex flex-wrap items-center gap-3">
+          <nuxt-link
+            :to="foundationWrappedRoute(LINUX_FOUNDATION_COLLECTION_SLUG)"
+            class="rounded-full bg-white px-5 py-2.5 text-base font-semibold text-brand-900 transition-transform hover:scale-105"
+          >
+            The Linux Foundation
+          </nuxt-link>
+          <nuxt-link
+            v-for="foundation in POPULAR_WRAPPED_FOUNDATIONS"
+            :key="foundation.slug"
+            :to="foundationWrappedRoute(foundation.slug)"
+            class="rounded-full border border-white/25 px-5 py-2.5 text-base font-medium transition-colors hover:bg-white/10"
+          >
+            {{ foundation.name }}
+          </nuxt-link>
+        </div>
+      </section>
+
       <!-- Examples -->
       <section class="mt-20 md:mt-28">
         <h2 class="wr-display text-[clamp(2rem,5vw,3.25rem)]">Start with these</h2>
@@ -186,7 +208,13 @@ import type { EcosystemWrapped } from '~~/types/wrapped/wrapped.types';
 import LfxWrappedExampleCard from '../components/wrapped-example-card.vue';
 import LfxWrappedProjectSearch from '../components/wrapped-project-search.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
-import { POPULAR_WRAPPED_PROJECTS, buildWrappedExamples } from '../config/wrapped-examples';
+import {
+  LINUX_FOUNDATION_COLLECTION_SLUG,
+  POPULAR_WRAPPED_FOUNDATIONS,
+  POPULAR_WRAPPED_PROJECTS,
+  buildWrappedExamples,
+  foundationWrappedRoute,
+} from '../config/wrapped-examples';
 import { WRAPPED_YEAR, wrappedThemes } from '../config/wrapped-themes';
 
 const STEPS = [

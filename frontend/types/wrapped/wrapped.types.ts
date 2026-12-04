@@ -91,6 +91,8 @@ export interface WrappedTopProject {
 
 export interface EcosystemWrapped {
   year: number;
+  // Set when the story covers one foundation collection instead of every project.
+  collection?: { name: string; slug: string; logoUrl: string };
   totals: WrappedTotals & { activeProjectCount: number };
   monthly: WrappedMonth[];
   busiestMonth: WrappedMonth | null;
