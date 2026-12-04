@@ -48,7 +48,7 @@ describe('fetchProjectWrapped', () => {
     mockFetchFromTinybird.mockImplementation(async (path: string) => {
       if (path.includes('wrapped_project')) return { data: [summaryRow] };
       if (path.includes('project_insights'))
-        return { data: [{ healthScoreV2: 70, healthMaxScore: 100 }] };
+        return { data: [{ healthScoreV2: 70, healthMaxScore: 100, healthLabel: 'healthy' }] };
       throw new Error('boom');
     });
 
@@ -64,6 +64,21 @@ describe('fetchProjectWrapped', () => {
     expect(wrapped?.ranks.map((rank) => rank.metric)).not.toContain('prMerged');
     expect(wrapped?.bestRank).toMatchObject({ metric: 'newContributors', topPercent: 1 });
   });
+
+  test.each(['fair', 'concerning', 'critical', null])(
+    'hides a %s health score',
+    async (healthLabel) => {
+      const { fetchProjectWrapped } = await import('./project-wrapped');
+      mockFetchFromTinybird.mockImplementation(async (path: string) => {
+        if (path.includes('wrapped_project')) return { data: [summaryRow] };
+        if (path.includes('project_insights'))
+          return { data: [{ healthScoreV2: 55, healthMaxScore: 100, healthLabel }] };
+        return { data: [] };
+      });
+
+      expect((await fetchProjectWrapped('k8s'))?.healthScore).toBeNull();
+    },
+  );
 
   test('leaves contributors without a known country out of the reach slide', async () => {
     const { fetchProjectWrapped } = await import('./project-wrapped');
