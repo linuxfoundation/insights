@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest';
 
-import { growthOverLastYear } from './wrapped-themes';
+import { growthOverLastYear, projectGrowthOverLastYear } from './wrapped-themes';
 
 describe('growthOverLastYear', () => {
   it('returns the rounded growth', () => {
@@ -20,5 +20,15 @@ describe('growthOverLastYear', () => {
 
   it('leaves out the comparison when there is no previous year to compare with', () => {
     expect(growthOverLastYear(150, 0)).toBeNull();
+  });
+});
+
+describe('projectGrowthOverLastYear', () => {
+  it('returns the growth of a project', () => {
+    expect(projectGrowthOverLastYear('kubernetes', 150, 100)).toBe(50);
+  });
+
+  it('leaves out the comparison for a project that did not exist the year before', () => {
+    expect(projectGrowthOverLastYear('ocudu', 87567, 15083)).toBeNull();
   });
 });

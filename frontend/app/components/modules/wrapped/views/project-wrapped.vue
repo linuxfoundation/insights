@@ -405,7 +405,7 @@ import {
   RANK_METRIC_LABELS,
   WEEKDAY_NAMES,
   type WrappedSlideConfig,
-  growthOverLastYear,
+  projectGrowthOverLastYear,
 } from '../config/wrapped-themes';
 
 const RANK_SLIDE_MAX_PERCENT = 50;
@@ -415,7 +415,9 @@ const props = defineProps<{ data: ProjectWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
-const activityGrowth = computed(() => growthOverLastYear(totals.value.activityCount, totals.value.prevActivityCount));
+const activityGrowth = computed(() =>
+  projectGrowthOverLastYear(props.data.project.slug, totals.value.activityCount, totals.value.prevActivityCount),
+);
 
 const slides = computed<WrappedSlideConfig[]>(() => {
   const { data } = props;

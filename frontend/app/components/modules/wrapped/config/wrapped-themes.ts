@@ -116,6 +116,17 @@ export const growthOverLastYear = (current: number, previous: number): number | 
 // projects predate them, so the growth mostly reflects projects joining.
 export const FOUNDATIONS_WITHOUT_GROWTH_LINE = ['agentic-ai-foundation-(aaif)'];
 
+// Projects launched this year whose repositories carry history from before the project existed,
+// so a comparison with the previous year would credit them with growth over a year they had no part in.
+export const PROJECTS_WITHOUT_GROWTH_LINE = ['ocudu'];
+
+export const projectGrowthOverLastYear = (
+  slug: string,
+  current: number,
+  previous: number,
+): number | null =>
+  PROJECTS_WITHOUT_GROWTH_LINE.includes(slug) ? null : growthOverLastYear(current, previous);
+
 // Multipliers read better than five-digit percentages for projects that exploded from a small base.
 export const formatGrowth = (growth: number, year: number): string =>
   growth >= 1
