@@ -81,6 +81,7 @@ import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxInput from '~/components/uikit/input/input.vue';
 import LfxSpinner from '~/components/uikit/spinner/spinner.vue';
+import { isWrappedExcludedProject } from '~~/config/wrapped-excluded-projects';
 import type { SearchProject, SearchResults } from '~~/types/search';
 
 const rootRef = ref<HTMLElement | null>(null);
@@ -111,7 +112,7 @@ const fetchProjects = async () => {
     });
     // A slower earlier request must not overwrite the results of a newer one.
     if (current !== requestId) return;
-    projects.value = result.projects;
+    projects.value = result.projects.filter((project) => !isWrappedExcludedProject(project.slug));
     failed.value = false;
   } catch {
     if (current !== requestId) return;
