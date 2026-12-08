@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT
 <template>
   <div class="flex flex-col gap-6">
     <lfx-wrapped-widget
-      v-if="project"
+      v-if="project && !isWrappedExcludedProject(project.slug)"
       :slug="project.slug"
       :name="project.name"
     />
@@ -35,6 +35,7 @@ import LfxBadges from '~/components/modules/badges/components/badges.vue';
 import LfxProjectAboutSectionConnectedPlatforms from '~/components/modules/project/components/overview/about-section/connected-platforms.vue';
 import LfxWrappedWidget from '~/components/modules/wrapped/components/wrapped-widget.vue';
 import { useProjectStore } from '~~/app/components/modules/project/store/project.store';
+import { isWrappedExcludedProject } from '~~/config/wrapped-excluded-projects';
 
 import LfxProjectAboutSectionLoading from './about-section/about-section-loading.vue';
 import LfxProjectAboutSoftwareValue from './about-section/about-software-value.vue';

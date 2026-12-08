@@ -25,8 +25,18 @@ import LfxWrappedPageState from '~/components/modules/wrapped/components/wrapped
 import { useWrappedPage } from '~/components/modules/wrapped/composables/use-wrapped-page';
 import { WRAPPED_API_SERVICE } from '~/components/modules/wrapped/services/wrapped.api.service';
 import LfxProjectWrapped from '~/components/modules/wrapped/views/project-wrapped.vue';
+import { LfxRoutes } from '~/components/shared/types/routes';
+import { isWrappedExcludedProject } from '~~/config/wrapped-excluded-projects';
 
-definePageMeta({ layout: false });
+definePageMeta({
+  layout: false,
+  // Projects without a Wrapped story send their visitors to the Wrapped discovery page.
+  middleware: (to) => {
+    if (isWrappedExcludedProject(to.params.slug as string)) {
+      return navigateTo({ name: LfxRoutes.WRAPPED }, { redirectCode: 302, replace: true });
+    }
+  },
+});
 
 const route = useRoute();
 const slug = computed(() => route.params.slug as string);
