@@ -7,7 +7,7 @@ import type { Ref } from 'vue';
 import AboutSection from './about-section.vue';
 
 const state = vi.hoisted(() => ({
-  project: null as unknown as Ref<{ isLF: boolean } | null>,
+  project: null as unknown as Ref<{ isLF: boolean; slug: string; name: string } | null>,
   loading: null as unknown as Ref<boolean>,
 }));
 
@@ -18,19 +18,22 @@ vi.mock('pinia', async (importOriginal) => ({
 
 vi.mock('~~/app/components/modules/project/store/project.store', async () => {
   const { ref: vueRef } = await import('vue');
-  state.project = vueRef({ isLF: true });
+  state.project = vueRef({ isLF: true, slug: 'k8s', name: 'Kubernetes' });
   state.loading = vueRef(false);
   return {
     useProjectStore: vi.fn(() => ({ isProjectLoading: state.loading, project: state.project })),
   };
 });
 
+const wrappedWidgetExists = () =>
+  shallowMount(AboutSection).findComponent({ name: 'LfxWrappedWidget' }).exists();
+
 const tileExists = () =>
   shallowMount(AboutSection).findComponent({ name: 'LfxProjectDocsReadinessTile' }).exists();
 
 describe('about-section.vue', () => {
   beforeEach(() => {
-    state.project.value = { isLF: true };
+    state.project.value = { isLF: true, slug: 'k8s', name: 'Kubernetes' };
     state.loading.value = false;
   });
 
@@ -39,7 +42,7 @@ describe('about-section.vue', () => {
   });
 
   test('does not mount the tile for a non-LF project', () => {
-    state.project.value = { isLF: false };
+    state.project.value = { isLF: false, slug: 'k8s', name: 'Kubernetes' };
     expect(tileExists()).toBe(false);
   });
 
@@ -51,6 +54,15 @@ describe('about-section.vue', () => {
   test('does not mount the tile while the next project loads over a stale LF project', () => {
     state.loading.value = true;
     expect(tileExists()).toBe(false);
+  });
+
+  test('links to the Wrapped story of a project', () => {
+    expect(wrappedWidgetExists()).toBe(true);
+  });
+
+  test('does not link to Wrapped for a project without a Wrapped story', () => {
+    state.project.value = { isLF: true, slug: 'overture', name: 'Overture Maps Foundation' };
+    expect(wrappedWidgetExists()).toBe(false);
   });
 
   test('keeps the tile after the Data sources block', () => {
