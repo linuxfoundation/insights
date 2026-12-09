@@ -107,3 +107,4 @@ overrides:
   seroval: ">=1.6.11 <1.7" # GHSA-7rv5-mrxv-xcr9, GHSA-97r2-qh9m-474h, GHSA-wp97-x4hv-qvhp, GHSA-9wx9-5pv9-3349, GHSA-f86p-h4j2-7qgj (build-time only via @nuxt/vite-builder; kept to the reviewed 1.6.x line)
   zod@4: "4.6.6" # GHSA-mrhx-c7xc-m3w5 (4.x line; pinned to reviewed release; 3.x via is-zod deferred, needs-human: major hop)
   "isomorphic-dompurify>dompurify": "3.4.17" # GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr (scoped: @linuxfoundation/lfx-ui-core exact-pins 3.3.3 and stays on it; pinned to reviewed release)
+  cross-spawn@7: ">=7.1.2 <8" # GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f (7.x line; 7.1.2 fixes the 7.1.0 %~dp0 regression, 8.x is ESM-only)
