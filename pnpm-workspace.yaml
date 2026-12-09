@@ -60,7 +60,7 @@ overrides:
   path-to-regexp@8: ">=8.4.0 <9" # GHSA-j3q9-mxjg-w52f (8.x line only; 0.1.x is submodule-origin via dd-trace)
   node-forge: ">=1.4.1 <2" # GHSA-2328-f5f3-gj25, GHSA-554w-wpv2-vw27, GHSA-5gfm-wpxj-wjgq, GHSA-5m6q-g25r-mvwx, GHSA-ppp5-5v6c-4jwp, GHSA-q67f-28xg-22rw; 1.4.1: GHSA-rhr8-3pm8-cq29, GHSA-6qrw-m8cv-hcxf, GHSA-7wch-p9px-956x, GHSA-jc66-7q78-782g, GHSA-8hrf-8g6f-7xwp, GHSA-hqq3-7jhf-c5jx, GHSA-5x38-2vff-x55p, GHSA-86w9-cpqp-85rv
   flatted: ">=3.4.2 <4" # GHSA-25h7-pfq9-p65f, GHSA-rf6f-7fwh-wjgh
-  tar: ">=7.5.11 <8" # stacked GHSAs, see CHANGELOG 7.5.3-7.5.11
+  tar: ">=8.0.2 <9" # 22 node-tar GHSAs fixed in 8.x incl. GHSA-7c32-79xj-j3jp; node-pre-gyp declares ^7.4.0 but nft only loads its find/versioning helpers, which never require tar
   preact: ">=10.27.3 <11" # GHSA-36hm-qxxp-pg3m
   glob@10: ">=10.5.0 <11" # GHSA-5j98-mcp5-4vw2 (10.x line only; 6.x/7.x predate the vulnerable CLI flag)
   ws: ">=8.21.0 <9" # GHSA-96hv-2xvq-fx4p
@@ -106,5 +106,5 @@ overrides:
   undici@8: "8.12.4" # GHSA-4w7w-5xrc-9h26, GHSA-2m5v-pch6-74hx, GHSA-qrxm-fqhp-jwvm, GHSA-xjj6-f33q-929c, GHSA-mqg3-3v4r-cm32 (8.x line; pinned to reviewed release)
   seroval: ">=1.6.11 <1.7" # GHSA-7rv5-mrxv-xcr9, GHSA-97r2-qh9m-474h, GHSA-wp97-x4hv-qvhp, GHSA-9wx9-5pv9-3349, GHSA-f86p-h4j2-7qgj (build-time only via @nuxt/vite-builder; kept to the reviewed 1.6.x line)
   zod@4: "4.6.6" # GHSA-mrhx-c7xc-m3w5 (4.x line; pinned to reviewed release; 3.x via is-zod deferred, needs-human: major hop)
-  "isomorphic-dompurify>dompurify": "3.4.17" # GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr (scoped: @linuxfoundation/lfx-ui-core exact-pins 3.3.3 and stays on it; pinned to reviewed release)
+  dompurify: "3.5.1" # GHSA-cg2g-xh64-v4q7, GHSA-mrv2-3pqr-j5jr, GHSA-hrxw-jjj6-2g2j (both parents allow it: isomorphic-dompurify ^3.4.12, @linuxfoundation/lfx-ui-core ^3.4.17; 3.4.x is EOL)
   cross-spawn@7: ">=7.1.2 <8" # GHSA-ghv9-86vm-4v8m, GHSA-w3gc-668g-rf8f (7.x line; 7.1.2 fixes the 7.1.0 %~dp0 regression, 8.x is ESM-only)
