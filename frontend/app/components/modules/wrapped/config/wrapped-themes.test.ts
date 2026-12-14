@@ -2,7 +2,25 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest';
 
-import { growthOverLastYear, projectGrowthOverLastYear } from './wrapped-themes';
+import {
+  formatSummaryCount,
+  growthOverLastYear,
+  projectGrowthOverLastYear,
+} from './wrapped-themes';
+
+describe('formatSummaryCount', () => {
+  it('shows counts below 10,000 exactly, matching the slides that counted up to them', () => {
+    expect(formatSummaryCount(0)).toBe('0');
+    expect(formatSummaryCount(1429)).toBe('1,429');
+    expect(formatSummaryCount(9999)).toBe('9,999');
+  });
+
+  it('shows counts of 10,000 and above in compact form', () => {
+    expect(formatSummaryCount(10000)).toBe('10K');
+    expect(formatSummaryCount(46210)).toBe('46K');
+    expect(formatSummaryCount(5_412_000)).toBe('5.4M');
+  });
+});
 
 describe('growthOverLastYear', () => {
   it('returns the rounded growth', () => {

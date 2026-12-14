@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { formatNumber, formatNumberShort } from '~/components/shared/utils/formatter';
 import { lfxColors } from '~/config/styles/colors';
 import type { WrappedPersona, WrappedRankMetric } from '~~/types/wrapped/wrapped.types';
 
@@ -132,3 +133,10 @@ export const formatGrowth = (growth: number, year: number): string =>
   growth >= 1
     ? `${Math.round(growth + 1).toLocaleString('en-US')}× its ${year - 1} contributions`
     : `+${Math.round(growth * 100)}% contributions vs ${year - 1}`;
+
+// Earlier slides count up to the exact number, so the summary repeats it exactly where it fits;
+// compact notation would round 1,483 to "1.5K" and look like a different figure.
+const SUMMARY_EXACT_COUNT_LIMIT = 10_000;
+
+export const formatSummaryCount = (value: number): string =>
+  value < SUMMARY_EXACT_COUNT_LIMIT ? formatNumber(value) : formatNumberShort(value);
