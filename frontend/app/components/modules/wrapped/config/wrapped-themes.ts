@@ -135,7 +135,7 @@ export const formatGrowth = (growth: number, year: number): string =>
     : `+${Math.round(growth * 100)}% contributions vs ${year - 1}`;
 
 // Earlier slides count up to the exact number, so the summary repeats it exactly where it fits;
-// compact notation would round 1,429 to "1.5K" and look like a different figure.
+// compact notation would round 1,483 to "1.5K" and look like a different figure.
 const SUMMARY_EXACT_COUNT_LIMIT = 10_000;
 
 export const formatSummaryCount = (value: number): string =>
