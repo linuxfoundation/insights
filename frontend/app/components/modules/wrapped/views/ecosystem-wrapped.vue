@@ -244,7 +244,7 @@ SPDX-License-Identifier: MIT
 import { computed } from 'vue';
 
 import { LfxRoutes } from '~/components/shared/types/routes';
-import { formatNumber, formatNumberShort } from '~/components/shared/utils/formatter';
+import { formatNumber } from '~/components/shared/utils/formatter';
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
@@ -260,6 +260,7 @@ import {
   MONTH_NAMES,
   type WrappedSlideConfig,
   formatGrowth,
+  formatSummaryCount,
   growthOverLastYear,
 } from '../config/wrapped-themes';
 
@@ -319,11 +320,11 @@ const slides = computed<WrappedSlideConfig[]>(() => {
 
 const summaryStats = computed(() =>
   [
-    { label: 'Contributions', value: formatNumberShort(totals.value.activityCount) },
-    { label: 'Contributors', value: formatNumberShort(totals.value.contributorCount) },
-    { label: 'First-timers', value: formatNumberShort(totals.value.newContributorCount) },
-    { label: 'Active projects', value: formatNumberShort(totals.value.activeProjectCount) },
-    { label: 'Organizations', value: formatNumberShort(totals.value.organizationCount) },
+    { label: 'Contributions', value: formatSummaryCount(totals.value.activityCount) },
+    { label: 'Contributors', value: formatSummaryCount(totals.value.contributorCount) },
+    { label: 'First-timers', value: formatSummaryCount(totals.value.newContributorCount) },
+    { label: 'Active projects', value: formatSummaryCount(totals.value.activeProjectCount) },
+    { label: 'Organizations', value: formatSummaryCount(totals.value.organizationCount) },
     {
       label: 'Busiest month',
       value: props.data.busiestMonth ? MONTH_NAMES[props.data.busiestMonth.month - 1] : null,
