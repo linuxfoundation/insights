@@ -7,6 +7,8 @@ import type { Ref } from 'vue';
 import AboutSection from './about-section.vue';
 
 const state = vi.hoisted(() => ({
+  excluded: null as unknown as Ref<string[] | undefined>,
+  excludedError: null as unknown as Ref<boolean>,
   project: null as unknown as Ref<{ isLF: boolean; slug: string; name: string } | null>,
   loading: null as unknown as Ref<boolean>,
 }));
@@ -25,6 +27,17 @@ vi.mock('~~/app/components/modules/project/store/project.store', async () => {
   };
 });
 
+vi.mock('~/components/modules/wrapped/services/wrapped.api.service', async () => {
+  const { ref: vueRef } = await import('vue');
+  state.excluded = vueRef<string[] | undefined>([]);
+  state.excludedError = vueRef(false);
+  return {
+    WRAPPED_API_SERVICE: {
+      fetchWrappedExcludedProjects: () => ({ data: state.excluded, isError: state.excludedError }),
+    },
+  };
+});
+
 const wrappedWidgetExists = () =>
   shallowMount(AboutSection).findComponent({ name: 'LfxWrappedWidget' }).exists();
 
@@ -35,6 +48,8 @@ describe('about-section.vue', () => {
   beforeEach(() => {
     state.project.value = { isLF: true, slug: 'k8s', name: 'Kubernetes' };
     state.loading.value = false;
+    state.excluded.value = [];
+    state.excludedError.value = false;
   });
 
   test('mounts the tile for an LF project', () => {
@@ -62,6 +77,25 @@ describe('about-section.vue', () => {
 
   test('does not link to Wrapped for a project without a Wrapped story', () => {
     state.project.value = { isLF: true, slug: 'overture', name: 'Overture Maps Foundation' };
+    expect(wrappedWidgetExists()).toBe(false);
+  });
+
+  test('hides the Wrapped card for a project in the fetched exclusion list', () => {
+    state.project.value = { isLF: true, slug: 'CNCF', name: 'CNCF' };
+    state.excluded.value = ['cncf'];
+    expect(wrappedWidgetExists()).toBe(false);
+  });
+
+  test('hides the Wrapped card while the exclusion list loads', () => {
+    state.excluded.value = undefined;
+    expect(wrappedWidgetExists()).toBe(false);
+  });
+
+  test('shows the Wrapped card when the list fails, unless statically excluded', () => {
+    state.excluded.value = undefined;
+    state.excludedError.value = true;
+    expect(wrappedWidgetExists()).toBe(true);
+    state.project.value = { isLF: true, slug: 'overture', name: 'Overture' };
     expect(wrappedWidgetExists()).toBe(false);
   });
 

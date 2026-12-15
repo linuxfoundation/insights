@@ -31,8 +31,10 @@ import { isWrappedExcludedProject } from '~~/config/wrapped-excluded-projects';
 definePageMeta({
   layout: false,
   // Projects without a Wrapped story send their visitors to the Wrapped discovery page.
-  middleware: (to) => {
-    if (isWrappedExcludedProject(to.params.slug as string)) {
+  middleware: async (to) => {
+    const slug = (to.params.slug as string).toLowerCase();
+    const excluded = await $fetch<string[]>('/api/wrapped/excluded-projects').catch(() => null);
+    if (excluded ? excluded.includes(slug) : isWrappedExcludedProject(slug)) {
       return navigateTo({ name: LfxRoutes.WRAPPED }, { redirectCode: 302, replace: true });
     }
   },

@@ -315,4 +315,5 @@ export const ROUTE_QUERIES: Record<string, ReadQuery> = {
   '/api/wrapped/project/:slug': {},
   '/api/wrapped/foundation/:slug': {},
   '/api/wrapped/foundations': {},
+  '/api/wrapped/excluded-projects': {},
 };

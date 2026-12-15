@@ -1,0 +1,43 @@
+// Copyright (c) 2025 The Linux Foundation and each contributor.
+// SPDX-License-Identifier: MIT
+import type { H3Event } from 'h3';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mockFetchProjectWrapped = vi.fn();
+const mockFetchExcluded = vi.fn();
+
+vi.mock('~~/server/data/tinybird/wrapped/project-wrapped', () => ({
+  fetchProjectWrapped: (...args: unknown[]) => mockFetchProjectWrapped(...args),
+}));
+vi.mock('~~/server/data/tinybird/wrapped/wrapped-excluded-projects', () => ({
+  fetchWrappedExcludedProjectSlugs: () => mockFetchExcluded(),
+}));
+
+global.defineEventHandler = vi.fn((handler) => handler);
+global.createError = vi.fn((error) => error);
+global.getRouterParam = vi.fn();
+
+let handler: (event: H3Event) => Promise<unknown>;
+
+beforeAll(async () => {
+  handler = (await import('./[slug].get')).default as unknown as typeof handler;
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockFetchExcluded.mockResolvedValue(['cncf', 'overture']);
+});
+
+describe('GET /api/wrapped/project/[slug]', () => {
+  it('404s for a foundation-named project, case-insensitively', async () => {
+    vi.mocked(global.getRouterParam).mockReturnValue('CNCF');
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockFetchProjectWrapped).not.toHaveBeenCalled();
+  });
+
+  it('serves a regular project', async () => {
+    vi.mocked(global.getRouterParam).mockReturnValue('k8s');
+    mockFetchProjectWrapped.mockResolvedValue({ slug: 'k8s' });
+    await expect(handler({} as H3Event)).resolves.toEqual({ slug: 'k8s' });
+  });
+});
