@@ -146,7 +146,7 @@ SPDX-License-Identifier: MIT
         >
           <p
             class="wr-line text-lg wr-in"
-            style="--d: 2"
+            style="--d: 3"
           >
             Leading the way
           </p>
@@ -154,7 +154,7 @@ SPDX-License-Identifier: MIT
             v-for="(organization, position) in props.data.topOrganizations"
             :key="`${position}-${organization.name}`"
             class="flex items-center gap-3 wr-in"
-            :style="{ '--d': position + 3 }"
+            :style="{ '--d': position + 4 }"
           >
             <lfx-organization-logo
               size="normal"

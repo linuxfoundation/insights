@@ -77,6 +77,7 @@ describe('fetchEcosystemWrapped', () => {
     const wrapped = await fetchEcosystemWrapped('cncf');
 
     expect(wrapped?.collection).toEqual({ name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' });
+    expect(wrapped?.totals.prevOrganizationCount).toBe(2);
     expect(wrapped?.totals).not.toHaveProperty('name');
     expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/wrapped_collection.json', {
       collectionSlug: 'cncf',
