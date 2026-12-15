@@ -54,7 +54,7 @@ export const leaderboardTypes: LeaderboardTypeCatalogEntry[] = [
     type: 'contributors',
     name: 'Top 100 contributors',
     description:
-      'Developers ranked by volume of contributions over the last 12 months, highlighting the most active and influential individuals.',
+      'Developers ranked by volume of contributions over the last 12 months, highlighting the most active and influential individuals. Bot and automation accounts are excluded.',
     entityType: 'contributor',
     metricLabel: 'Contributions (12M)',
     metricUnit: 'count',
@@ -228,6 +228,26 @@ const isStatus = (value: unknown): value is NonNullable<LeaderboardEntry['status
 
 // The pipe wraps `search` in `ILIKE '%' || search || '%'`, where `\`, `%` and `_` are pattern syntax.
 export const escapeLike = (text: string) => text.replace(/[\\%_]/g, '\\$&');
+
+// GitHub Apps are automation, and CDP drops the [bot] suffix from app handles, so the
+// avatar path is the surviving app signal: GitHub serves app avatars from /in/ paths.
+const BOT_VALUE = /(?:^|[-_])bot(?:$|[-_])|\[bot\]$/i;
+
+const isBotLike = (value: string) => BOT_VALUE.test(value.trim());
+
+// A record carrying several handles stays ranked while any handle looks human, because
+// merged members can carry an automation alt account next to the person's own handle.
+export const isBotContributor = (
+  row: Pick<LeaderboardRow, 'name' | 'logoUrl' | 'githubHandleArray'>,
+): boolean => {
+  if (row.logoUrl.includes('avatars.githubusercontent.com/in/')) {
+    return true;
+  }
+  if (row.githubHandleArray.length > 0) {
+    return row.githubHandleArray.every(isBotLike);
+  }
+  return isBotLike(row.name);
+};
 
 export const isEntryRow = (row: unknown): row is LeaderboardRow => {
   if (typeof row !== 'object' || row === null || Array.isArray(row)) {

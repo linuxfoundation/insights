@@ -122,3 +122,93 @@ describe('GET /api/leaderboard/:type', () => {
     expect(mockFetchFromTinybird).not.toHaveBeenCalled();
   });
 });
+
+const contributorRow = (rank: number, name: string, overrides: Record<string, unknown> = {}) => ({
+  rank,
+  id: `c${rank}`,
+  name,
+  slug: '',
+  logoUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+  leaderboardType: 'contributors',
+  value: 100 - rank,
+  previousPeriodValue: 0,
+  isLF: 0,
+  collectionsSlugs: [],
+  githubHandleArray: [name],
+  status: '',
+  totalCount: 4,
+  ...overrides,
+});
+
+const contributorsEvent = () =>
+  ({ context: { params: { type: 'contributors' }, cmDbPool: {} } }) as unknown as H3Event;
+
+type PageResult = { data: Record<string, unknown>[]; hasMore: boolean };
+
+const mockContributorsPipe = (rows: ReturnType<typeof contributorRow>[]) => {
+  mockFetchFromTinybird.mockImplementation(
+    async (_path: string, params: { page?: number; pageSize?: number }) => {
+      const page = params.page ?? 0;
+      const pageSize = params.pageSize ?? 100;
+      const data = rows.slice(page * pageSize, (page + 1) * pageSize);
+      return { data, rows: data.length };
+    },
+  );
+};
+
+describe('contributors bot exclusion', () => {
+  it('fills the page with humans and ranks the survivors', async () => {
+    mockContributorsPipe([
+      contributorRow(1, 'octocat'),
+      contributorRow(2, 'roboclaw-bot'),
+      contributorRow(3, 'monalisa'),
+      contributorRow(4, 'defunkt'),
+    ]);
+    mockGetQuery.mockReturnValue({ page: 0, pageSize: 2 });
+
+    const res = (await handlers['./[type]']!(contributorsEvent())) as unknown as PageResult;
+
+    expect(res.data.map((entry) => entry.name)).toEqual(['octocat', 'monalisa']);
+    expect(res.data.map((entry) => entry.rank)).toEqual([1, 2]);
+    expect(res.hasMore).toBe(true);
+  });
+
+  it('excludes a GitHub App account by its avatar path', async () => {
+    mockContributorsPipe([
+      contributorRow(1, 'deployment-status-posthog', {
+        logoUrl: 'https://avatars.githubusercontent.com/in/2516669?v=4',
+      }),
+      contributorRow(2, 'octocat'),
+      contributorRow(3, 'monalisa'),
+    ]);
+    mockGetQuery.mockReturnValue({ page: 0, pageSize: 2 });
+
+    const res = (await handlers['./[type]']!(contributorsEvent())) as unknown as PageResult;
+
+    expect(res.data.map((entry) => entry.name)).toEqual(['octocat', 'monalisa']);
+    expect(res.data.map((entry) => entry.rank)).toEqual([1, 2]);
+    expect(res.hasMore).toBe(false);
+  });
+
+  it('tops up the landing preview when a bot spends a contributor slot', async () => {
+    const bot = contributorRow(1, 'roboclaw-bot');
+    const humanA = contributorRow(2, 'octocat');
+    const humanB = contributorRow(3, 'monalisa');
+    mockFetchFromTinybird.mockImplementation(
+      async (_path: string, params: { leaderboardType?: string }) => {
+        if (params.leaderboardType === 'contributors') {
+          return { data: [bot, humanA, humanB], rows: 3 };
+        }
+        return { data: [bot, humanA, row], rows: 3 };
+      },
+    );
+    mockGetQuery.mockReturnValue({ maxRank: 2 });
+
+    const res = (await handlers['./index']!(event())) as unknown as PageResult;
+    const contributors = res.data.filter((entry) => entry.leaderboardType === 'contributors');
+
+    expect(contributors.map((entry) => entry.name)).toEqual(['octocat', 'monalisa']);
+    expect(contributors.map((entry) => entry.rank)).toEqual([1, 2]);
+    expect(res.data.map((entry) => entry.name)).toContain('Kubernetes');
+  });
+});

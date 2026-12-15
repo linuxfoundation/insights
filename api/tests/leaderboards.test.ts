@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isBotContributor,
   isEntryRow,
   leaderboardTypes,
   LeaderboardStatus,
@@ -174,5 +175,49 @@ describe('toEntry (AC3)', () => {
       isLF: false,
       githubHandles: ['octocat'],
     });
+  });
+});
+
+describe('isBotContributor', () => {
+  const contributor = (
+    overrides: { name?: string; logoUrl?: string; githubHandleArray?: string[] } = {},
+  ) => ({
+    name: 'Octocat',
+    logoUrl: 'https://avatars.githubusercontent.com/u/1?v=4',
+    githubHandleArray: ['octocat'],
+    ...overrides,
+  });
+
+  it.each([
+    [
+      'a bot-token handle',
+      contributor({ name: 'roboclaw-bot', githubHandleArray: ['roboclaw-bot'] }),
+    ],
+    ['a bracketed bot handle', contributor({ githubHandleArray: ['some-app[bot]'] })],
+    [
+      'a GitHub App avatar',
+      contributor({
+        name: 'deployment-status-posthog',
+        logoUrl: 'https://avatars.githubusercontent.com/in/2516669?v=4',
+        githubHandleArray: ['deployment-status-posthog'],
+      }),
+    ],
+    ['a bot name with no handles', contributor({ name: 'build-bot', githubHandleArray: [] })],
+  ])('flags %s', (_label, value) => {
+    expect(isBotContributor(value)).toBe(true);
+  });
+
+  it.each([
+    ['a human handle', contributor()],
+    [
+      'a bot-like alt handle next to a human handle',
+      contributor({ name: 'Some Human', githubHandleArray: ['roboclaw-bot', 'somehuman'] }),
+    ],
+    [
+      'bot-like substrings inside a name',
+      contributor({ name: 'Botond B', githubHandleArray: ['botond'] }),
+    ],
+  ])('keeps %s', (_label, value) => {
+    expect(isBotContributor(value)).toBe(false);
   });
 });

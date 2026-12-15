@@ -64,7 +64,7 @@ const windowsAsked = () =>
 
 interface Body {
   type: string;
-  data: { rank: number }[];
+  data: { rank: number; name: string }[];
   pageSize: number;
   nextCursor: string | null;
 }
@@ -201,6 +201,61 @@ describe('response (AC5)', () => {
   it('keeps global ranks under a filter', async () => {
     all = [row(1523), row(1556)];
     expect(ranks(await bodyOf({ search: 'kube' }))).toEqual([1523, 1556]);
+  });
+});
+
+describe('contributors bot exclusion', () => {
+  const contributorsRoute = '/v1-alpha/leaderboards/contributors';
+  const contributor = (rank: number, name: string, overrides: Record<string, unknown> = {}) => ({
+    ...row(rank),
+    name,
+    slug: '',
+    leaderboardType: 'contributors',
+    isLF: 0,
+    status: '',
+    githubHandleArray: [name],
+    ...overrides,
+  });
+  const rankedContributors = () => [
+    contributor(1, 'octocat'),
+    contributor(2, 'roboclaw-bot'),
+    contributor(3, 'monalisa'),
+    contributor(4, 'defunkt'),
+    contributor(5, 'peter'),
+  ];
+
+  it('fills the page with humans and ranks the survivors', async () => {
+    all = rankedContributors();
+    const body = await bodyOf({ pageSize: '2' }, contributorsRoute);
+    expect(body.data.map((entry) => entry.name)).toEqual(['octocat', 'monalisa']);
+    expect(ranks(body)).toEqual([1, 2]);
+    expect(body.nextCursor).toBe(cursorFor(2));
+  });
+
+  it('pages over human ranks from a cursor', async () => {
+    all = rankedContributors();
+    const body = await bodyOf({ pageSize: '2', cursor: cursorFor(2) }, contributorsRoute);
+    expect(body.data.map((entry) => entry.name)).toEqual(['defunkt', 'peter']);
+    expect(ranks(body)).toEqual([3, 4]);
+    expect(body.nextCursor).toBeNull();
+  });
+
+  it('excludes a GitHub App account by its avatar path', async () => {
+    all = [
+      contributor(1, 'deployment-status-posthog', {
+        logoUrl: 'https://avatars.githubusercontent.com/in/2516669?v=4',
+      }),
+      contributor(2, 'octocat'),
+    ];
+    const body = await bodyOf({}, contributorsRoute);
+    expect(body.data.map((entry) => entry.name)).toEqual(['octocat']);
+    expect(ranks(body)).toEqual([1]);
+  });
+
+  it('keeps a member whose handles include a human one', async () => {
+    all = [contributor(1, 'Some Human', { githubHandleArray: ['roboclaw-bot', 'somehuman'] })];
+    const body = await bodyOf({}, contributorsRoute);
+    expect(body.data.map((entry) => entry.name)).toEqual(['Some Human']);
   });
 });
 

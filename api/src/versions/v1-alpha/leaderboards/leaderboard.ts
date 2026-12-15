@@ -8,6 +8,7 @@ import { collectionExists } from '../../../lib/collections-db.js';
 import { NotFoundError } from '../../../lib/errors.js';
 import {
   escapeLike,
+  isBotContributor,
   isEntryRow,
   LeaderboardEntry,
   LeaderboardType,
@@ -16,10 +17,11 @@ import {
   toEntry,
   type LeaderboardRow,
 } from '../../../lib/leaderboards.js';
-import { pipeWindow, requestedPage, toPage } from '../../../lib/pagination.js';
+import { cursorForOffset, pipeWindow, requestedPage, toPage } from '../../../lib/pagination.js';
 import { paginated, PaginationQuery } from '../../../schemas/common.js';
 
 const pipePath = '/v0/pipes/leaderboards.json';
+const pipeScanSize = 100;
 
 const Params = Type.Object({ type: LeaderboardType });
 
@@ -61,6 +63,7 @@ const leaderboardRoutes: FastifyPluginAsyncTypebox = async (scope) => {
           'Returns one leaderboard with its description, metric and unit, and its entries by rank, one page at a time. ' +
           '`search` matches part of the entry name, ignoring case, and `collectionSlug` keeps the entries of one collection. ' +
           'Both filters keep the global ranks, so a filtered page can start at any rank, and `totalCount` stays the size of the whole leaderboard. ' +
+          'The contributors leaderboard excludes bot and automation accounts, so its ranks count human contributors only. ' +
           'Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.',
         params: Params,
         querystring: Query,
@@ -78,6 +81,45 @@ const leaderboardRoutes: FastifyPluginAsyncTypebox = async (scope) => {
       const { type } = request.params;
       const { search, collectionSlug } = request.query;
       const page = requestedPage(request.query);
+      const info = leaderboardTypes.find((entry) => entry.type === type)!;
+
+      if (type === 'contributors') {
+        // The pipe ranks members before paginating, so one page of humans can span
+        // several pipe windows when bots sit inside it. Scan from the start of the
+        // pipe rows until this page is full, then rank the survivors among themselves.
+        const needed = page.offset + page.pageSize;
+        const humans: LeaderboardRow[] = [];
+        let exhausted = false;
+        let scanned = 0;
+        while (!exhausted && humans.length < needed) {
+          const rows = await fetchPipe<LeaderboardRow>(
+            request,
+            pipePath,
+            {
+              leaderboardType: type,
+              search: search ? escapeLike(search) : undefined,
+              collectionSlug: collectionSlug || undefined,
+              limit: pipeScanSize,
+              offset: scanned,
+            },
+            isEntryRow,
+          );
+          humans.push(...rows.filter((row) => !isBotContributor(row)));
+          exhausted = rows.length < pipeScanSize;
+          scanned += rows.length;
+        }
+
+        const data = humans
+          .slice(page.offset, needed)
+          .map((row, index) => toEntry({ ...row, rank: page.offset + index + 1 }));
+        const hasMore = humans.length > needed || !exhausted;
+        return {
+          ...info,
+          data,
+          pageSize: page.pageSize,
+          nextCursor: hasMore ? cursorForOffset(needed) : null,
+        };
+      }
 
       const rows = await fetchPipe<LeaderboardRow>(
         request,
@@ -91,7 +133,6 @@ const leaderboardRoutes: FastifyPluginAsyncTypebox = async (scope) => {
         isEntryRow,
       );
 
-      const info = leaderboardTypes.find((entry) => entry.type === type)!;
       // The pipe applies LIMIT and OFFSET after its only ORDER BY, so rows arrive in the order
       // toPage needs.
       return { ...info, ...toPage(rows.map(toEntry), page) };

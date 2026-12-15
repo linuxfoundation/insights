@@ -1,6 +1,7 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isBotContributor } from '~~/server/utils/bot-contributor';
 import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
 import {
   paginationTotal,
@@ -35,11 +36,40 @@ export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>
       collectionSlug,
     });
 
+    const toRow = ({ collectionsSlugs: _collectionsSlugs, ...l }: LeaderboardTinybird) => ({
+      ...l,
+      isLF: !!l.isLF,
+    });
+    const isBotRow = (row: LeaderboardTinybird) =>
+      row.leaderboardType === 'contributors' && isBotContributor(row);
+
+    let rows = response.data.filter((row) => !isBotRow(row));
+
+    // A rank cap can spend contributor slots on bots, so top the preview up from a
+    // contributors-only fetch and rank the survivors among themselves.
+    if (!slug && maxRank !== undefined) {
+      let contributors = rows.filter((row) => row.leaderboardType === 'contributors');
+      if (contributors.length < maxRank) {
+        const extra = await fetchFromTinybird<LeaderboardTinybird[]>(
+          '/v0/pipes/leaderboards.json',
+          {
+            leaderboardType: 'contributors',
+            page: 0,
+            pageSize: 100,
+            search,
+            collectionSlug,
+          },
+        );
+        contributors = extra.data.filter((row) => !isBotContributor(row));
+      }
+      const ranked = contributors
+        .slice(0, maxRank)
+        .map((row, index) => ({ ...row, rank: index + 1 }));
+      rows = [...rows.filter((row) => row.leaderboardType !== 'contributors'), ...ranked];
+    }
+
     return {
-      data: response.data.map(({ collectionsSlugs: _collectionsSlugs, ...l }) => ({
-        ...l,
-        isLF: !!l.isLF,
-      })),
+      data: rows.map(toRow),
       page: page,
       pageSize: pageSize,
       total: paginationTotal(response, page, pageSize),

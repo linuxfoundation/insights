@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import { LEADERBOARD_KEYS } from '~~/config/leaderboard-slugs';
 import { fetchFromTinybird } from '~~/server/data/tinybird/tinybird';
+import { isBotContributor } from '~~/server/utils/bot-contributor';
 import { assertCollectionVisible } from '~~/server/utils/collection-visibility';
 import {
   paginationTotal,
@@ -35,24 +36,65 @@ export default defineEventHandler(async (event): Promise<Pagination<Leaderboard>
     await assertCollectionVisible(event, collectionSlug);
   }
 
+  const toRow = ({ collectionsSlugs: _collectionsSlugs, ...l }: LeaderboardTinybird) => ({
+    ...l,
+    isLF: !!l.isLF,
+  });
+
   try {
-    const response = await fetchFromTinybird<LeaderboardTinybird[]>('/v0/pipes/leaderboards.json', {
-      leaderboardType: type,
-      page,
-      pageSize,
-      search,
-      collectionSlug,
-    });
+    if (type !== 'contributors') {
+      const response = await fetchFromTinybird<LeaderboardTinybird[]>(
+        '/v0/pipes/leaderboards.json',
+        {
+          leaderboardType: type,
+          page,
+          pageSize,
+          search,
+          collectionSlug,
+        },
+      );
+
+      return {
+        data: response.data.map(toRow),
+        page: page,
+        pageSize: pageSize,
+        total: paginationTotal(response, page, pageSize),
+        hasMore: paginationHasMore(response, page, pageSize),
+      };
+    }
+
+    // The pipe ranks members before paginating, so one page of humans can span several
+    // pipe pages when bots sit inside it. Scan from the first pipe page until this page
+    // is full or the rows run out, then rank the survivors among themselves.
+    const wanted = (page + 1) * pageSize;
+    const pipePageSize = 100;
+    const humans: LeaderboardTinybird[] = [];
+    let exhausted = false;
+    let lastPipePage = 0;
+    let response: Awaited<ReturnType<typeof fetchFromTinybird<LeaderboardTinybird[]>>> | undefined;
+    for (let pipePage = 0; !exhausted && humans.length < wanted; pipePage++) {
+      lastPipePage = pipePage;
+      response = await fetchFromTinybird<LeaderboardTinybird[]>('/v0/pipes/leaderboards.json', {
+        leaderboardType: type,
+        page: pipePage,
+        pageSize: pipePageSize,
+        search,
+        collectionSlug,
+      });
+      humans.push(...response.data.filter((row) => !isBotContributor(row)));
+      exhausted = response.data.length < pipePageSize;
+    }
+
+    const data = humans
+      .slice(page * pageSize, wanted)
+      .map((row, index) => ({ ...toRow(row), rank: page * pageSize + index + 1 }));
 
     return {
-      data: response.data.map(({ collectionsSlugs: _collectionsSlugs, ...l }) => ({
-        ...l,
-        isLF: !!l.isLF,
-      })),
+      data,
       page: page,
       pageSize: pageSize,
-      total: paginationTotal(response, page, pageSize),
-      hasMore: paginationHasMore(response, page, pageSize),
+      total: exhausted ? humans.length : paginationTotal(response!, lastPipePage, pipePageSize),
+      hasMore: humans.length > wanted || !exhausted,
     };
   } catch (error) {
     console.error('Error fetching leaderboard:', error);
