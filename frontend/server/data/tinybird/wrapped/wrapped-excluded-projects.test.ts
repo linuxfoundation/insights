@@ -20,6 +20,7 @@ describe('fetchWrappedExcludedProjectSlugs', () => {
 
     expect(mockFetchFromTinybird).toHaveBeenCalledWith(
       '/v0/pipes/foundation_named_projects_list.json',
+      {},
     );
     expect(slugs.sort()).toEqual(['act', 'cncf', 'overture']);
   });

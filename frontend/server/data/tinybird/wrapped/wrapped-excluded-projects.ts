@@ -8,6 +8,7 @@ import { fetchFromTinybird } from '../tinybird';
 export async function fetchWrappedExcludedProjectSlugs(): Promise<string[]> {
   const response = await fetchFromTinybird<{ slug: string }[]>(
     '/v0/pipes/foundation_named_projects_list.json',
+    {},
   );
   const slugs = [
     ...WRAPPED_EXCLUDED_PROJECT_SLUGS,
