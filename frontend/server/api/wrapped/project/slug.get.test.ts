@@ -40,4 +40,15 @@ describe('GET /api/wrapped/project/[slug]', () => {
     mockFetchProjectWrapped.mockResolvedValue({ slug: 'k8s' });
     await expect(handler({} as H3Event)).resolves.toEqual({ slug: 'k8s' });
   });
+
+  it('falls back to the static list when the list lookup fails', async () => {
+    mockFetchExcluded.mockRejectedValue(new Error('tinybird down'));
+    mockFetchProjectWrapped.mockResolvedValue({ slug: 'cncf' });
+
+    vi.mocked(global.getRouterParam).mockReturnValue('cncf');
+    await expect(handler({} as H3Event)).resolves.toEqual({ slug: 'cncf' });
+
+    vi.mocked(global.getRouterParam).mockReturnValue('overture');
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
+  });
 });

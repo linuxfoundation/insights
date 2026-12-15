@@ -1,5 +1,6 @@
 // Copyright (c) 2025 The Linux Foundation and each contributor.
 // SPDX-License-Identifier: MIT
+import { isWrappedExcludedProject } from '~~/config/wrapped-excluded-projects';
 import { fetchProjectWrapped } from '~~/server/data/tinybird/wrapped/project-wrapped';
 import { fetchWrappedExcludedProjectSlugs } from '~~/server/data/tinybird/wrapped/wrapped-excluded-projects';
 import { isClientError } from '~~/server/utils/common';
@@ -9,8 +10,14 @@ import type { ProjectWrapped } from '~~/types/wrapped/wrapped.types';
 export default defineEventHandler(async (event): Promise<ProjectWrapped> => {
   const slug = requireProjectSlug(getRouterParam(event, 'slug'));
 
+  // A failed list lookup falls back to the static list so every other story keeps loading.
+  const excluded = await fetchWrappedExcludedProjectSlugs().catch((error: unknown) => {
+    console.error('Failed to fetch Wrapped excluded projects:', error);
+    return null;
+  });
+
   try {
-    if ((await fetchWrappedExcludedProjectSlugs()).includes(slug.toLowerCase())) {
+    if (excluded ? excluded.includes(slug.toLowerCase()) : isWrappedExcludedProject(slug)) {
       throw createError({ statusCode: 404, statusMessage: 'No Wrapped data for this project' });
     }
     const wrapped = await fetchProjectWrapped(slug);
