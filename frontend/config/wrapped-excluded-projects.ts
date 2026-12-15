@@ -3,7 +3,7 @@
 
 // Projects that get no Wrapped story. Their /wrapped/<slug> URL redirects to the Wrapped
 // discovery page, and the project page and the Wrapped search stop linking to it.
-// /api/wrapped/excluded-projects adds the foundation-named projects, and the project page and redirect use that list.
+// /api/wrapped/excluded-projects adds the foundation-named projects; every Wrapped link and check reads that list.
 export const WRAPPED_EXCLUDED_PROJECT_SLUGS = ['overture'];
 
 export const isWrappedExcludedProject = (slug: string): boolean =>

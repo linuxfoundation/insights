@@ -26,8 +26,10 @@ useWrappedPage(`${WRAPPED_YEAR} Wrapped: your project's year in open source | LF
 
 const { data, isPending, suspense } = WRAPPED_API_SERVICE.fetchEcosystemWrapped();
 const { data: foundations, suspense: foundationsSuspense } = WRAPPED_API_SERVICE.fetchWrappedFoundations();
+const { suspense: excludedProjectsSuspense } = WRAPPED_API_SERVICE.fetchWrappedExcludedProjects();
 
 // Rendering the totals and examples on the server keeps them in the HTML that crawlers and link previews read.
 onServerPrefetch(() => suspense().catch(() => undefined));
 onServerPrefetch(() => foundationsSuspense().catch(() => undefined));
+onServerPrefetch(() => excludedProjectsSuspense().catch(() => undefined));
 </script>

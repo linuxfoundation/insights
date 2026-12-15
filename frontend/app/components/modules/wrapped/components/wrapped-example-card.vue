@@ -6,6 +6,7 @@ SPDX-License-Identifier: MIT
   <component
     :is="props.example.to ? NuxtLink : 'div'"
     :to="props.example.to ?? undefined"
+    :class="{ 'wrapped-example-card--link': props.example.to }"
     class="wrapped-example-card group flex flex-col gap-6 min-h-52 sm:aspect-[4/5] rounded-3xl p-4 sm:p-5 [container-type:inline-size]"
     :style="{ background: theme.background, color: theme.ink }"
   >
@@ -66,8 +67,8 @@ export default {
 .wrapped-example-card {
   transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  &:hover,
-  &:focus-visible {
+  &--link:hover,
+  &--link:focus-visible {
     transform: translateY(-4px);
   }
 }

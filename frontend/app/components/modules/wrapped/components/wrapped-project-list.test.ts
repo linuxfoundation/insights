@@ -7,7 +7,7 @@ import { defineComponent, h, ref } from 'vue';
 import LfxWrappedProjectList from './wrapped-project-list.vue';
 
 vi.mock('../services/wrapped.api.service', () => ({
-  WRAPPED_API_SERVICE: { fetchWrappedExcludedProjects: () => ({ data: ref(['dpdk']) }) },
+  WRAPPED_API_SERVICE: { fetchWrappedExcludedProjects: () => ({ data: ref(['dpdk', 'ACT']) }) },
 }));
 
 const NuxtLink = defineComponent({
@@ -31,6 +31,8 @@ describe('wrapped-project-list.vue', () => {
           { slug: 'dpdk', name: 'DPDK', logoUrl: '', value: 10 },
           { slug: 'overture', name: 'Overture', logoUrl: '', value: 5 },
           { slug: 'k8s', name: 'Kubernetes', logoUrl: '', value: 3 },
+          { slug: 'ACT', name: 'Automated Compliance Tooling (ACT)', logoUrl: '', value: 2 },
+          { slug: 'act', name: 'Act', logoUrl: '', value: 1 },
         ],
         format: (project: { value: number }) => `${project.value}`,
       },
@@ -39,6 +41,9 @@ describe('wrapped-project-list.vue', () => {
 
     expect(wrapper.text()).toContain('DPDK');
     expect(wrapper.text()).toContain('Overture');
-    expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual(['/wrapped/k8s']);
+    expect(wrapper.findAll('a').map((link) => link.attributes('href'))).toEqual([
+      '/wrapped/k8s',
+      '/wrapped/act',
+    ]);
   });
 });
