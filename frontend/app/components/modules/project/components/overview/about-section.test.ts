@@ -85,7 +85,7 @@ describe('about-section.vue', () => {
   });
 
   test('hides the Wrapped card for a project in the fetched exclusion list', () => {
-    state.project.value = { isLF: true, slug: 'CNCF', name: 'CNCF' };
+    state.project.value = { isLF: true, slug: 'cncf', name: 'CNCF' };
     state.excluded.value = ['cncf'];
     expect(wrappedWidgetExists()).toBe(false);
   });
