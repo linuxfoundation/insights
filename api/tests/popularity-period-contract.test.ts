@@ -68,7 +68,9 @@ describe.each(cases)('$name, $scope route', ({ name, query, scope, url }) => {
     await atDate('2025-09-21T12:00:00Z', async () => {
       const tomorrow = await request('startDate=2025-09-01&endDate=2025-09-22');
       expect(tomorrow.statusCode).toBe(200);
-      for (const call of currentCalls('2025-09-01')) {
+      const current = currentCalls('2025-09-01');
+      expect(current.length).toBeGreaterThan(0);
+      for (const call of current) {
         expect(call.searchParams.get('endDate')).toBe('2025-09-22 00:00:00');
       }
 
