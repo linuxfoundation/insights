@@ -3,8 +3,9 @@ Copyright (c) 2025 The Linux Foundation and each contributor.
 SPDX-License-Identifier: MIT
 -->
 <template>
-  <nuxt-link
-    :to="props.example.to"
+  <component
+    :is="props.example.to ? NuxtLink : 'div'"
+    :to="props.example.to ?? undefined"
     class="wrapped-example-card group flex flex-col gap-6 min-h-52 sm:aspect-[4/5] rounded-3xl p-4 sm:p-5 [container-type:inline-size]"
     :style="{ background: theme.background, color: theme.ink }"
   >
@@ -16,6 +17,7 @@ SPDX-License-Identifier: MIT
         :src="props.example.logoUrl || undefined"
       />
       <lfx-icon
+        v-if="props.example.to"
         name="arrow-up-right"
         :size="18"
         class="ml-auto opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
@@ -36,11 +38,11 @@ SPDX-License-Identifier: MIT
         {{ props.example.stat }}
       </p>
     </div>
-  </nuxt-link>
+  </component>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, resolveComponent } from 'vue';
 
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
@@ -51,6 +53,7 @@ import { wrappedThemes } from '../config/wrapped-themes';
 const props = defineProps<{ example: WrappedExample }>();
 
 const theme = computed(() => wrappedThemes[props.example.theme]);
+const NuxtLink = resolveComponent('NuxtLink');
 </script>
 
 <script lang="ts">

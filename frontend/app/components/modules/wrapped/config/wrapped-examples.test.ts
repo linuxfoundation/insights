@@ -55,6 +55,18 @@ describe('buildWrappedExamples', () => {
     ]);
   });
 
+  it('keeps a project without a story but drops its link', () => {
+    const examples = buildWrappedExamples(
+      ecosystem({ activity: [project('cncf', 1200), project('k8s', 900)] }),
+      8,
+      (slug) => slug !== 'cncf',
+    );
+
+    expect(examples.map((example) => example.slug)).toEqual(['cncf', 'k8s']);
+    expect(examples[0]!.to).toBeNull();
+    expect(examples[1]!.to).toEqual({ name: 'wrapped-slug', params: { slug: 'k8s' } });
+  });
+
   it('stops at the limit', () => {
     const activity = Array.from({ length: 5 }, (_, index) => project(`p${index}`, 100 - index));
     expect(buildWrappedExamples(ecosystem({ activity }), 3)).toHaveLength(3);
