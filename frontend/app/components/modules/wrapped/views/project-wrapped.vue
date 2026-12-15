@@ -76,6 +76,13 @@ SPDX-License-Identifier: MIT
         >
           people wrote code, reviewed and shipped.
         </p>
+        <p
+          v-if="contributorGrowth !== null"
+          class="wr-line text-xl mt-4 wr-in"
+          style="--d: 2"
+        >
+          That's {{ contributorGrowth }}% more than in {{ props.data.year - 1 }}.
+        </p>
         <div
           v-if="totals.newContributorCount > 0"
           class="mt-auto wr-in"
@@ -125,6 +132,13 @@ SPDX-License-Identifier: MIT
           style="--d: 1"
         >
           organizations participated.
+        </p>
+        <p
+          v-if="organizationGrowth !== null"
+          class="wr-line text-xl mt-4 wr-in"
+          style="--d: 2"
+        >
+          That's {{ organizationGrowth }}% more than in {{ props.data.year - 1 }}.
         </p>
         <div
           v-if="props.data.topOrganizations.length"
@@ -416,9 +430,11 @@ const props = defineProps<{ data: ProjectWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
-const activityGrowth = computed(() =>
-  projectGrowthOverLastYear(props.data.project.slug, totals.value.activityCount, totals.value.prevActivityCount),
-);
+const growthOf = (current: number, previous: number) =>
+  projectGrowthOverLastYear(props.data.project.slug, current, previous);
+const activityGrowth = computed(() => growthOf(totals.value.activityCount, totals.value.prevActivityCount));
+const contributorGrowth = computed(() => growthOf(totals.value.contributorCount, totals.value.prevContributorCount));
+const organizationGrowth = computed(() => growthOf(totals.value.organizationCount, totals.value.prevOrganizationCount));
 
 const slides = computed<WrappedSlideConfig[]>(() => {
   const { data } = props;

@@ -153,6 +153,7 @@ export async function fetchProjectWrapped(project: string): Promise<ProjectWrapp
       linesDeleted: row.linesDeleted,
       prevActivityCount: row.prevActivityCount,
       prevContributorCount: row.prevContributorCount,
+      prevOrganizationCount: row.prevOrganizationCount,
     },
     ranks,
     bestRank: pickBestRank(ranks),
