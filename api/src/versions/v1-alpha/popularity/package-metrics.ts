@@ -82,13 +82,6 @@ const isSeriesRow = (row: SeriesRow) => isMetricRow(row) && hasBucketBounds(row)
 
 const Query = Type.Object({
   ...SeriesQuery.properties,
-  startDate: Type.Optional(
-    Type.String({
-      format: 'date',
-      description:
-        'Start of the period, as a UTC calendar day (YYYY-MM-DD). Exclusive: records dated on this day are left out, so the period covers the days after it. The earliest accepted day is 2000-01-01.',
-    }),
-  ),
   ecosystem: Type.Optional(
     Type.String({
       description:
@@ -105,7 +98,6 @@ const Query = Type.Object({
 
 const CollectionQuery = Type.Object({
   ...CollectionSeriesQuery.properties,
-  startDate: Query.properties.startDate,
   ecosystem: Query.properties.ecosystem,
   name: Type.Optional(
     Type.String({
@@ -158,7 +150,7 @@ const runningTotals =
   'Each daily record holds running totals: downloads and Docker downloads up to that day, and the dependents counted on that day. So the summary and the buckets take the highest value in their range rather than a sum.';
 
 const period =
-  'Records dated on `startDate` are left out: the period covers the days after `startDate` and before `endDate`. The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today.';
+  'The comparison period ends at `startDate`; its span is derived in calendar months and days, so its elapsed days can differ. Without dates the period runs from 2010-01-01 to today. The period runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`, so records dated on `startDate` count and records dated on `endDate` do not.';
 
 const summarize = (current: MetricRow = {}, previous: MetricRow = {}, range: DateRange) =>
   Object.fromEntries(

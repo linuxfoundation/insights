@@ -10,6 +10,7 @@ vi.mock('../src/lib/collections-db.js', async (importOriginal) => ({
 
 import { buildApp } from '../src/app.js';
 import { UpstreamUnavailableError } from '../src/lib/errors.js';
+import { PeriodQuery } from '../src/schemas/common.js';
 import {
   bucketsPath,
   callsTo,
@@ -407,6 +408,13 @@ describe.each(names)('%s', (name) => {
           const found = operationOf(name).parameters?.find((p) => p.name === param);
           expect(found?.required, param).toBeFalsy();
           expect(found?.schema, param).toMatchObject({ type: 'string', format: 'date' });
+        }
+      });
+
+      it('publishes the shared period contract: startDate inclusive, endDate exclusive', () => {
+        for (const param of ['startDate', 'endDate'] as const) {
+          const found = operationOf(name).parameters?.find((p) => p.name === param);
+          expect(found?.description, param).toBe(PeriodQuery.properties[param].description);
         }
       });
     }
