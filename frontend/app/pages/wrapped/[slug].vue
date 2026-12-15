@@ -34,9 +34,9 @@ definePageMeta({
   middleware: async (to) => {
     // The server already ran this check for the first page load.
     if (import.meta.client && useNuxtApp().isHydrating) return;
-    const slug = (to.params.slug as string).toLowerCase();
+    const slug = to.params.slug as string;
     const excluded = await $fetch<string[]>('/api/wrapped/excluded-projects').catch(() => null);
-    if (excluded ? excluded.includes(slug) : isWrappedExcludedProject(slug)) {
+    if (isWrappedExcludedProject(slug) || excluded?.includes(slug)) {
       return navigateTo({ name: LfxRoutes.WRAPPED }, { redirectCode: 302, replace: true });
     }
   },

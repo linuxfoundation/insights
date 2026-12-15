@@ -95,6 +95,14 @@ describe('about-section.vue', () => {
     expect(wrappedWidgetExists()).toBe(false);
   });
 
+  test('matches the exclusion list case-sensitively', () => {
+    state.excluded.value = ['ACT'];
+    state.project.value = { isLF: true, slug: 'act', name: 'Act' };
+    expect(wrappedWidgetExists()).toBe(true);
+    state.project.value = { isLF: true, slug: 'ACT', name: 'Automated Compliance Tooling (ACT)' };
+    expect(wrappedWidgetExists()).toBe(false);
+  });
+
   test('keeps the Wrapped card hidden when a refetch fails after the list loaded', () => {
     state.project.value = { isLF: true, slug: 'cncf', name: 'CNCF' };
     state.excluded.value = ['cncf'];

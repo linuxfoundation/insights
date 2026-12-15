@@ -23,15 +23,24 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mockFetchExcluded.mockResolvedValue(['cncf', 'overture']);
+  mockFetchExcluded.mockResolvedValue(['cncf', 'ACT', 'overture']);
 });
 
 describe('GET /api/wrapped/project/[slug]', () => {
-  it('404s for a foundation-named project, case-insensitively', async () => {
-    vi.mocked(global.getRouterParam).mockReturnValue('CNCF');
+  it('404s for a foundation-named project', async () => {
+    vi.mocked(global.getRouterParam).mockReturnValue('cncf');
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
     expect(mockFetchExcluded).toHaveBeenCalledWith('/api/wrapped/excluded-projects');
     expect(mockFetchProjectWrapped).not.toHaveBeenCalled();
+  });
+
+  it('matches slugs case-sensitively, so act is not ACT', async () => {
+    vi.mocked(global.getRouterParam).mockReturnValue('act');
+    mockFetchProjectWrapped.mockResolvedValue({ slug: 'act' });
+    await expect(handler({} as H3Event)).resolves.toEqual({ slug: 'act' });
+
+    vi.mocked(global.getRouterParam).mockReturnValue('ACT');
+    await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it('serves a regular project', async () => {

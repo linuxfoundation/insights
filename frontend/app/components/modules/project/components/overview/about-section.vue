@@ -61,7 +61,7 @@ onServerPrefetch(async () => {
 // Waits for the list so the card never flashes on an excluded project; the static list covers an outage.
 const showWrapped = computed(() => {
   if (!project.value || isWrappedExcludedProject(project.value.slug)) return false;
-  if (excludedProjects.value) return !excludedProjects.value.includes(project.value.slug.toLowerCase());
+  if (excludedProjects.value) return !excludedProjects.value.includes(project.value.slug);
   return excludedProjectsFailed.value;
 });
 </script>

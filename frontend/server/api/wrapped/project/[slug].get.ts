@@ -18,7 +18,7 @@ export default defineEventHandler(async (event): Promise<ProjectWrapped> => {
   );
 
   try {
-    if (excluded ? excluded.includes(slug.toLowerCase()) : isWrappedExcludedProject(slug)) {
+    if (isWrappedExcludedProject(slug) || excluded?.includes(slug)) {
       throw createError({ statusCode: 404, statusMessage: 'No Wrapped data for this project' });
     }
     const wrapped = await fetchProjectWrapped(slug);

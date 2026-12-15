@@ -10,10 +10,10 @@ describe('fetchWrappedExcludedProjectSlugs', () => {
     vi.doMock(import('../tinybird'), () => ({ fetchFromTinybird: mockFetchFromTinybird }));
   });
 
-  test('merges the static list with the pipe slugs, lowercased and deduped', async () => {
+  test('merges the static list with the pipe slugs, keeping their case', async () => {
     const { fetchWrappedExcludedProjectSlugs } = await import('./wrapped-excluded-projects');
     mockFetchFromTinybird.mockResolvedValue({
-      data: [{ slug: 'cncf' }, { slug: 'ACT' }, { slug: 'Overture' }],
+      data: [{ slug: 'cncf' }, { slug: 'ACT' }, { slug: 'overture' }],
     });
 
     const slugs = await fetchWrappedExcludedProjectSlugs();
@@ -22,7 +22,7 @@ describe('fetchWrappedExcludedProjectSlugs', () => {
       '/v0/pipes/foundation_named_projects_list.json',
       {},
     );
-    expect(slugs.sort()).toEqual(['act', 'cncf', 'overture']);
+    expect(slugs.sort()).toEqual(['ACT', 'cncf', 'overture']);
   });
 
   test('falls back to the static list when the pipe returns no rows', async () => {

@@ -14,5 +14,6 @@ export async function fetchWrappedExcludedProjectSlugs(): Promise<string[]> {
     ...WRAPPED_EXCLUDED_PROJECT_SLUGS,
     ...(response.data ?? []).map((row) => row.slug),
   ];
-  return [...new Set(slugs.map((slug) => slug.toLowerCase()))];
+  // Slugs stay case-sensitive, as in the search pipe: `ACT` and `act` are different projects.
+  return [...new Set(slugs)];
 }
