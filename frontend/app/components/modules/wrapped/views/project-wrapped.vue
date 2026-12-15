@@ -81,7 +81,7 @@ SPDX-License-Identifier: MIT
           class="wr-line text-xl mt-4 wr-in"
           style="--d: 2"
         >
-          That's {{ contributorGrowth }}% more than in {{ props.data.year - 1 }}.
+          {{ formatGrowthLine(contributorGrowth, props.data.year) }}
         </p>
         <div
           v-if="totals.newContributorCount > 0"
@@ -138,7 +138,7 @@ SPDX-License-Identifier: MIT
           class="wr-line text-xl mt-4 wr-in"
           style="--d: 2"
         >
-          That's {{ organizationGrowth }}% more than in {{ props.data.year - 1 }}.
+          {{ formatGrowthLine(organizationGrowth, props.data.year) }}
         </p>
         <div
           v-if="props.data.topOrganizations.length"
@@ -419,6 +419,7 @@ import {
   RANK_METRIC_LABELS,
   WEEKDAY_NAMES,
   type WrappedSlideConfig,
+  formatGrowthLine,
   formatSummaryCount,
   projectGrowthOverLastYear,
 } from '../config/wrapped-themes';

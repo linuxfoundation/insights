@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  formatGrowthLine,
   formatSummaryCount,
   growthOverLastYear,
   projectGrowthOverLastYear,
@@ -48,5 +49,17 @@ describe('projectGrowthOverLastYear', () => {
 
   it('leaves out the comparison for a project that did not exist the year before', () => {
     expect(projectGrowthOverLastYear('ocudu', 87567, 15083)).toBeNull();
+  });
+});
+
+describe('formatGrowthLine', () => {
+  it('shows growth under 100% as a percentage', () => {
+    expect(formatGrowthLine(29, 2026)).toBe("That's 29% more than in 2025.");
+    expect(formatGrowthLine(99, 2026)).toBe("That's 99% more than in 2025.");
+  });
+
+  it('shows growth from 100% up as a multiple', () => {
+    expect(formatGrowthLine(100, 2026)).toBe("That's 2× as many as in 2025.");
+    expect(formatGrowthLine(805025, 2026)).toBe("That's 8,051× as many as in 2025.");
   });
 });

@@ -88,7 +88,7 @@ SPDX-License-Identifier: MIT
           class="wr-line text-xl mt-4 wr-in"
           style="--d: 2"
         >
-          That's {{ contributorGrowth }}% more than in {{ props.data.year - 1 }}.
+          {{ formatGrowthLine(contributorGrowth, props.data.year) }}
         </p>
         <div
           class="mt-auto wr-in"
@@ -129,9 +129,10 @@ SPDX-License-Identifier: MIT
             <p class="text-2xl font-semibold mt-2">organizations backed them</p>
             <p
               v-if="organizationGrowth !== null"
-              class="wr-line text-lg mt-2"
+              class="wr-line text-lg mt-2 wr-in"
+              style="--d: 3"
             >
-              That's {{ organizationGrowth }}% more than in {{ props.data.year - 1 }}.
+              {{ formatGrowthLine(organizationGrowth, props.data.year) }}
             </p>
           </div>
         </div>
@@ -273,6 +274,7 @@ import {
   MONTH_NAMES,
   type WrappedSlideConfig,
   formatGrowth,
+  formatGrowthLine,
   formatSummaryCount,
   growthOverLastYear,
 } from '../config/wrapped-themes';
