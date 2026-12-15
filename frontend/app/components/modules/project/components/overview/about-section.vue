@@ -30,7 +30,7 @@ SPDX-License-Identifier: MIT
 
 <script setup lang="ts">
 import { storeToRefs } from 'pinia';
-import { computed } from 'vue';
+import { computed, onServerPrefetch } from 'vue';
 
 import LfxBadges from '~/components/modules/badges/components/badges.vue';
 import LfxProjectAboutSectionConnectedPlatforms from '~/components/modules/project/components/overview/about-section/connected-platforms.vue';
@@ -48,13 +48,21 @@ import LfxProjectDocsReadinessTile from './docs-readiness-tile.vue';
 
 const { isProjectLoading, project } = storeToRefs(useProjectStore());
 
-const { data: excludedProjects, isError: excludedProjectsFailed } = WRAPPED_API_SERVICE.fetchWrappedExcludedProjects();
+const {
+  data: excludedProjects,
+  isError: excludedProjectsFailed,
+  suspense: excludedProjectsSuspense,
+} = WRAPPED_API_SERVICE.fetchWrappedExcludedProjects();
+
+onServerPrefetch(async () => {
+  await excludedProjectsSuspense();
+});
 
 // Waits for the list so the card never flashes on an excluded project; the static list covers an outage.
 const showWrapped = computed(() => {
   if (!project.value || isWrappedExcludedProject(project.value.slug)) return false;
-  if (excludedProjectsFailed.value) return true;
-  return !!excludedProjects.value && !excludedProjects.value.includes(project.value.slug.toLowerCase());
+  if (excludedProjects.value) return !excludedProjects.value.includes(project.value.slug.toLowerCase());
+  return excludedProjectsFailed.value;
 });
 </script>
 

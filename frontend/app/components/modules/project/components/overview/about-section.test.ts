@@ -33,7 +33,11 @@ vi.mock('~/components/modules/wrapped/services/wrapped.api.service', async () =>
   state.excludedError = vueRef(false);
   return {
     WRAPPED_API_SERVICE: {
-      fetchWrappedExcludedProjects: () => ({ data: state.excluded, isError: state.excludedError }),
+      fetchWrappedExcludedProjects: () => ({
+        data: state.excluded,
+        isError: state.excludedError,
+        suspense: vi.fn(),
+      }),
     },
   };
 });
@@ -88,6 +92,13 @@ describe('about-section.vue', () => {
 
   test('hides the Wrapped card while the exclusion list loads', () => {
     state.excluded.value = undefined;
+    expect(wrappedWidgetExists()).toBe(false);
+  });
+
+  test('keeps the Wrapped card hidden when a refetch fails after the list loaded', () => {
+    state.project.value = { isLF: true, slug: 'cncf', name: 'CNCF' };
+    state.excluded.value = ['cncf'];
+    state.excludedError.value = true;
     expect(wrappedWidgetExists()).toBe(false);
   });
 

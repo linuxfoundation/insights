@@ -9,13 +9,11 @@ const mockFetchExcluded = vi.fn();
 vi.mock('~~/server/data/tinybird/wrapped/project-wrapped', () => ({
   fetchProjectWrapped: (...args: unknown[]) => mockFetchProjectWrapped(...args),
 }));
-vi.mock('~~/server/data/tinybird/wrapped/wrapped-excluded-projects', () => ({
-  fetchWrappedExcludedProjectSlugs: () => mockFetchExcluded(),
-}));
 
 global.defineEventHandler = vi.fn((handler) => handler);
 global.createError = vi.fn((error) => error);
 global.getRouterParam = vi.fn();
+global.$fetch = vi.fn((url: string) => mockFetchExcluded(url)) as unknown as typeof $fetch;
 
 let handler: (event: H3Event) => Promise<unknown>;
 
@@ -32,6 +30,7 @@ describe('GET /api/wrapped/project/[slug]', () => {
   it('404s for a foundation-named project, case-insensitively', async () => {
     vi.mocked(global.getRouterParam).mockReturnValue('CNCF');
     await expect(handler({} as H3Event)).rejects.toMatchObject({ statusCode: 404 });
+    expect(mockFetchExcluded).toHaveBeenCalledWith('/api/wrapped/excluded-projects');
     expect(mockFetchProjectWrapped).not.toHaveBeenCalled();
   });
 

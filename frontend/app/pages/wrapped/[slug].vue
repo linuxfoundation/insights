@@ -32,6 +32,8 @@ definePageMeta({
   layout: false,
   // Projects without a Wrapped story send their visitors to the Wrapped discovery page.
   middleware: async (to) => {
+    // The server already ran this check for the first page load.
+    if (import.meta.client && useNuxtApp().isHydrating) return;
     const slug = (to.params.slug as string).toLowerCase();
     const excluded = await $fetch<string[]>('/api/wrapped/excluded-projects').catch(() => null);
     if (excluded ? excluded.includes(slug) : isWrappedExcludedProject(slug)) {
