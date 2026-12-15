@@ -9,11 +9,18 @@ import type { ProjectWrapped } from '~~/types/wrapped/wrapped.types';
 export default defineEventHandler(async (event): Promise<ProjectWrapped> => {
   const slug = requireProjectSlug(getRouterParam(event, 'slug'));
 
-  if (isWrappedExcludedProject(slug)) {
-    throw createError({ statusCode: 404, statusMessage: 'No Wrapped data for this project' });
-  }
+  // A separate cached request, so a failed lookup falls back to the static list without failing this one.
+  const excluded = await $fetch<string[]>('/api/wrapped/excluded-projects').catch(
+    (error: unknown) => {
+      console.error('Failed to fetch Wrapped excluded projects:', error);
+      return null;
+    },
+  );
 
   try {
+    if (isWrappedExcludedProject(slug) || excluded?.includes(slug)) {
+      throw createError({ statusCode: 404, statusMessage: 'No Wrapped data for this project' });
+    }
     const wrapped = await fetchProjectWrapped(slug);
     if (!wrapped) {
       throw createError({ statusCode: 404, statusMessage: 'No Wrapped data for this project' });

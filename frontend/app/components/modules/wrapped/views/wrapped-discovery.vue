@@ -202,6 +202,7 @@ import type { EcosystemWrapped, WrappedFoundation } from '~~/types/wrapped/wrapp
 import LfxWrappedExampleCard from '../components/wrapped-example-card.vue';
 import LfxWrappedProjectSearch from '../components/wrapped-project-search.vue';
 import LfxWrappedYearGrid from '../components/wrapped-year-grid.vue';
+import { useWrappedStoryLink } from '../composables/use-wrapped-story-link';
 import { POPULAR_WRAPPED_PROJECTS, buildFoundationCards, buildWrappedExamples } from '../config/wrapped-examples';
 import { WRAPPED_YEAR, wrappedThemes } from '../config/wrapped-themes';
 
@@ -235,7 +236,8 @@ if (import.meta.client) {
 
 const heroTheme = wrappedThemes.ink;
 
-const examples = computed(() => (props.data ? buildWrappedExamples(props.data) : []));
+const hasStory = useWrappedStoryLink();
+const examples = computed(() => (props.data ? buildWrappedExamples(props.data, 8, hasStory) : []));
 
 const foundationCards = computed(() => buildFoundationCards(props.foundations));
 

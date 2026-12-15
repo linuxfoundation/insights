@@ -17,13 +17,13 @@ import { type WrappedThemeName, formatGrowth } from './wrapped-themes';
 
 export { FEATURED_WRAPPED_FOUNDATIONS, LINUX_FOUNDATION_COLLECTION_SLUG };
 
-// One card on the discovery page; it opens the Wrapped story of a project or a foundation.
+// One card on the discovery page; it opens the Wrapped story of a project or a foundation, if it has one.
 export interface WrappedExample {
   name: string;
   slug: string;
   // An empty string shows the placeholder avatar; null leaves the avatar out.
   logoUrl: string | null;
-  to: RouteLocationRaw;
+  to: RouteLocationRaw | null;
   label: string;
   stat: string;
   theme: WrappedThemeName;
@@ -49,7 +49,11 @@ const CARD_THEMES: WrappedThemeName[] = ['violet', 'amber', 'emerald', 'sky', 'r
 const count = (value: number) => Math.round(value).toLocaleString('en-US');
 
 // Takes one project per ranking in turn, so the cards mix reasons instead of repeating the same leaders.
-export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): WrappedExample[] {
+export function buildWrappedExamples(
+  data: EcosystemWrapped,
+  limit = 8,
+  hasStory: (slug: string) => boolean = () => true,
+): WrappedExample[] {
   const { activity, newContributors, growth, contributors } = data.topProjects;
   const rankings: {
     projects: WrappedTopProject[];
@@ -95,7 +99,9 @@ export function buildWrappedExamples(data: EcosystemWrapped, limit = 8): Wrapped
         name: project.name,
         slug: project.slug,
         logoUrl: project.logoUrl,
-        to: { name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } },
+        to: hasStory(project.slug)
+          ? { name: LfxRoutes.WRAPPED_PROJECT, params: { slug: project.slug } }
+          : null,
         label: ranking.label,
         stat: ranking.stat(project),
         theme: CARD_THEMES[examples.length % CARD_THEMES.length]!,

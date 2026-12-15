@@ -16,25 +16,33 @@ SPDX-License-Identifier: MIT
         size="normal"
         :src="project.logoUrl"
       />
-      <nuxt-link
-        :to="`/wrapped/${project.slug}`"
+      <component
+        :is="hasStory(project.slug) ? NuxtLink : 'div'"
+        :to="hasStory(project.slug) ? `/wrapped/${project.slug}` : undefined"
         class="min-w-0"
       >
         <p class="text-lg font-semibold truncate">{{ project.name }}</p>
         <p class="text-sm opacity-75">{{ props.format(project) }}</p>
-      </nuxt-link>
+      </component>
     </li>
   </ol>
 </template>
 
 <script setup lang="ts">
+import { resolveComponent } from 'vue';
+
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
 import type { WrappedTopProject } from '~~/types/wrapped/wrapped.types';
+
+import { useWrappedStoryLink } from '../composables/use-wrapped-story-link';
 
 const props = defineProps<{
   projects: WrappedTopProject[];
   format: (project: WrappedTopProject) => string;
 }>();
+
+const NuxtLink = resolveComponent('NuxtLink');
+const hasStory = useWrappedStoryLink();
 </script>
 
 <script lang="ts">

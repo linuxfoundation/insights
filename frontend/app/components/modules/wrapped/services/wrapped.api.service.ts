@@ -36,6 +36,14 @@ class WrappedApiService {
     });
   }
 
+  fetchWrappedExcludedProjects() {
+    return useQuery<string[]>({
+      queryKey: [TanstackKey.WRAPPED_EXCLUDED_PROJECTS],
+      queryFn: () => $fetch<string[]>('/api/wrapped/excluded-projects'),
+      retry: false,
+    });
+  }
+
   fetchEcosystemWrapped() {
     return useQuery<EcosystemWrapped>({
       queryKey: [TanstackKey.WRAPPED_ECOSYSTEM],
