@@ -6,7 +6,7 @@ import { Type } from '@sinclair/typebox';
 import { fetchPipe } from '../../../clients/tinybird.js';
 import { currentPeriod, toIsoUtc, toTinybirdRange, utcMidnight } from '../../../lib/period.js';
 import { widgetRoutes } from '../../../lib/widget-scope.js';
-import { DateRangeQuery } from '../../../schemas/common.js';
+import { PeriodQuery } from '../../../schemas/common.js';
 
 const pipePath = '/v0/pipes/search_volume.json';
 
@@ -26,17 +26,6 @@ const isDay = (value: unknown) => {
 
 const isRow = (row: Row) =>
   isDay(row.dataTimestamp) && Number.isSafeInteger(row.volume) && row.volume >= 0;
-
-const Query = Type.Object({
-  startDate: DateRangeQuery.properties.startDate,
-  endDate: Type.Optional(
-    Type.String({
-      format: 'date',
-      description:
-        'End of the range, as a UTC calendar day (YYYY-MM-DD). Inclusive: a month dated on this day is part of the result. The latest accepted day is today in UTC.',
-    }),
-  ),
-});
 
 const monthBounds = {
   startDate: Type.String({ format: 'date-time', description: 'First day of the month, UTC.' }),
@@ -67,7 +56,7 @@ const CollectionSearchQueries = Type.Object({
 });
 
 const monthRange =
-  'A month is included when its first day falls between `startDate` and `endDate`, both inclusive, so a month dated on `endDate` is part of the result. Without dates the range runs from 2010-01-01 to today.';
+  'A month is included when its first day falls in the period, which runs from 00:00 UTC on `startDate` up to, and excluding, 00:00 UTC on `endDate`, so a month dated on `endDate` is not part of the result. Without dates the period runs from 2010-01-01 to today.';
 
 const lastDayOfMonth = (day: string) => {
   const date = new Date(utcMidnight(day));
@@ -91,14 +80,14 @@ const searchQueriesRoutes: FastifyPluginAsyncTypebox = async (scope) => {
         'Returns the monthly Google Search volume for the project name, one row per month, oldest first. The volume covers the whole project, so there is no repository filter. ' +
         monthRange +
         ' An unknown project returns an empty `data` list.',
-      querystring: Query,
+      querystring: PeriodQuery,
       response: SearchQueries,
     },
     collection: {
       description:
         "Returns the monthly Google Search volume for the names of the collection's projects, added up, one row per month, oldest first. The volume covers the whole collection, so there is no repository filter. " +
         monthRange,
-      querystring: Query,
+      querystring: PeriodQuery,
       response: CollectionSearchQueries,
     },
     handler: async (request, withTarget) => {
