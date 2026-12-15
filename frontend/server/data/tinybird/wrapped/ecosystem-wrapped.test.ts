@@ -17,6 +17,7 @@ const summaryRow = {
   linesDeleted: 300,
   prevActivityCount: 60,
   prevContributorCount: 10,
+  prevOrganizationCount: 2,
   activeProjectCount: 4,
 };
 
@@ -53,6 +54,7 @@ describe('fetchEcosystemWrapped', () => {
     expect(wrapped?.totals).not.toHaveProperty('year');
     expect(wrapped?.totals).not.toHaveProperty('monthlyActivityCounts');
     expect(wrapped?.totals.activeProjectCount).toBe(4);
+    expect(wrapped?.totals.prevOrganizationCount).toBe(2);
     expect(wrapped?.monthly.map((month) => month.month)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     ]);
@@ -75,6 +77,7 @@ describe('fetchEcosystemWrapped', () => {
     const wrapped = await fetchEcosystemWrapped('cncf');
 
     expect(wrapped?.collection).toEqual({ name: 'CNCF', slug: 'cncf', logoUrl: 'cncf.svg' });
+    expect(wrapped?.totals.prevOrganizationCount).toBe(2);
     expect(wrapped?.totals).not.toHaveProperty('name');
     expect(mockFetchFromTinybird).toHaveBeenCalledWith('/v0/pipes/wrapped_collection.json', {
       collectionSlug: 'cncf',

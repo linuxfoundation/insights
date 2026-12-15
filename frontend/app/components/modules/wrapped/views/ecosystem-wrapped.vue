@@ -83,6 +83,13 @@ SPDX-License-Identifier: MIT
         >
           people contributed code.
         </p>
+        <p
+          v-if="contributorGrowth !== null"
+          class="wr-line text-xl mt-4 wr-in"
+          style="--d: 2"
+        >
+          {{ formatGrowthLine(contributorGrowth, props.data.year) }}
+        </p>
         <div
           class="mt-auto wr-in"
           style="--d: 3"
@@ -120,6 +127,13 @@ SPDX-License-Identifier: MIT
               />
             </p>
             <p class="text-2xl font-semibold mt-2">organizations backed them</p>
+            <p
+              v-if="organizationGrowth !== null"
+              class="wr-line text-lg mt-2 wr-in"
+              style="--d: 3"
+            >
+              {{ formatGrowthLine(organizationGrowth, props.data.year) }}
+            </p>
           </div>
         </div>
       </template>
@@ -260,6 +274,7 @@ import {
   MONTH_NAMES,
   type WrappedSlideConfig,
   formatGrowth,
+  formatGrowthLine,
   formatSummaryCount,
   growthOverLastYear,
 } from '../config/wrapped-themes';
@@ -272,11 +287,13 @@ const collection = computed(() => props.data.collection);
 const storyName = computed(() => collection.value?.name || 'Open source');
 // Mid-sentence the leading article reads wrong ("every The Linux Foundation project").
 const collectionLabel = computed(() => collection.value?.name.replace(/^The /, '') || '');
-const activityGrowth = computed(() =>
+const growthOf = (current: number, previous: number) =>
   FOUNDATIONS_WITHOUT_GROWTH_LINE.includes(props.data.collection?.slug || '')
     ? null
-    : growthOverLastYear(totals.value.activityCount, totals.value.prevActivityCount),
-);
+    : growthOverLastYear(current, previous);
+const activityGrowth = computed(() => growthOf(totals.value.activityCount, totals.value.prevActivityCount));
+const contributorGrowth = computed(() => growthOf(totals.value.contributorCount, totals.value.prevContributorCount));
+const organizationGrowth = computed(() => growthOf(totals.value.organizationCount, totals.value.prevOrganizationCount));
 
 const topListCopy = computed<
   Record<

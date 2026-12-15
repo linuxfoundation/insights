@@ -28,6 +28,7 @@ export interface WrappedTotals {
   linesDeleted: number;
   prevActivityCount: number;
   prevContributorCount: number;
+  prevOrganizationCount: number;
 }
 
 export interface WrappedMonth {

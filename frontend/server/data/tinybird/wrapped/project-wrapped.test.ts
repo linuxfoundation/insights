@@ -20,6 +20,7 @@ const summaryRow = {
   linesDeleted: 400,
   prevActivityCount: 400,
   prevContributorCount: 40,
+  prevOrganizationCount: 2,
   activityRank: 30,
   contributorRank: 10,
   newContributorRank: 5,
@@ -55,6 +56,7 @@ describe('fetchProjectWrapped', () => {
     const wrapped = await fetchProjectWrapped('k8s');
 
     expect(wrapped?.project.slug).toBe('k8s');
+    expect(wrapped?.totals.prevOrganizationCount).toBe(2);
     expect(wrapped?.busiestMonth).toEqual({ month: 2, activityCount: 300 });
     expect(wrapped?.healthScore).toEqual({ value: 70, max: 100 });
     expect(wrapped?.topContributors).toEqual([]);

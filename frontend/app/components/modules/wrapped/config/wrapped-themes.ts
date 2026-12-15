@@ -128,6 +128,12 @@ export const projectGrowthOverLastYear = (
 ): number | null =>
   PROJECTS_WITHOUT_GROWTH_LINE.includes(slug) ? null : growthOverLastYear(current, previous);
 
+// The contributor and organization growth lines; from 100% up a multiple reads better than a huge percentage.
+export const formatGrowthLine = (growth: number, year: number): string =>
+  growth >= 100
+    ? `That's ${Math.round(growth / 100 + 1).toLocaleString('en-US')}× as many as in ${year - 1}.`
+    : `That's ${growth}% more than in ${year - 1}.`;
+
 // Multipliers read better than five-digit percentages for projects that exploded from a small base.
 export const formatGrowth = (growth: number, year: number): string =>
   growth >= 1

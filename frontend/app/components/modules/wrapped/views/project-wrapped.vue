@@ -76,6 +76,13 @@ SPDX-License-Identifier: MIT
         >
           people wrote code, reviewed and shipped.
         </p>
+        <p
+          v-if="contributorGrowth !== null"
+          class="wr-line text-xl mt-4 wr-in"
+          style="--d: 2"
+        >
+          {{ formatGrowthLine(contributorGrowth, props.data.year) }}
+        </p>
         <div
           v-if="totals.newContributorCount > 0"
           class="mt-auto wr-in"
@@ -126,13 +133,20 @@ SPDX-License-Identifier: MIT
         >
           organizations participated.
         </p>
+        <p
+          v-if="organizationGrowth !== null"
+          class="wr-line text-xl mt-4 wr-in"
+          style="--d: 2"
+        >
+          {{ formatGrowthLine(organizationGrowth, props.data.year) }}
+        </p>
         <div
           v-if="props.data.topOrganizations.length"
           class="mt-auto flex flex-col gap-3"
         >
           <p
             class="wr-line text-lg wr-in"
-            style="--d: 2"
+            style="--d: 3"
           >
             Leading the way
           </p>
@@ -140,7 +154,7 @@ SPDX-License-Identifier: MIT
             v-for="(organization, position) in props.data.topOrganizations"
             :key="`${position}-${organization.name}`"
             class="flex items-center gap-3 wr-in"
-            :style="{ '--d': position + 3 }"
+            :style="{ '--d': position + 4 }"
           >
             <lfx-organization-logo
               size="normal"
@@ -405,6 +419,7 @@ import {
   RANK_METRIC_LABELS,
   WEEKDAY_NAMES,
   type WrappedSlideConfig,
+  formatGrowthLine,
   formatSummaryCount,
   projectGrowthOverLastYear,
 } from '../config/wrapped-themes';
@@ -416,9 +431,11 @@ const props = defineProps<{ data: ProjectWrapped }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
 
 const totals = computed(() => props.data.totals);
-const activityGrowth = computed(() =>
-  projectGrowthOverLastYear(props.data.project.slug, totals.value.activityCount, totals.value.prevActivityCount),
-);
+const growthOf = (current: number, previous: number) =>
+  projectGrowthOverLastYear(props.data.project.slug, current, previous);
+const activityGrowth = computed(() => growthOf(totals.value.activityCount, totals.value.prevActivityCount));
+const contributorGrowth = computed(() => growthOf(totals.value.contributorCount, totals.value.prevContributorCount));
+const organizationGrowth = computed(() => growthOf(totals.value.organizationCount, totals.value.prevOrganizationCount));
 
 const slides = computed<WrappedSlideConfig[]>(() => {
   const { data } = props;
