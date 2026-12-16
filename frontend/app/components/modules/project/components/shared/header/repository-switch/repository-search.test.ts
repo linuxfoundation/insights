@@ -123,6 +123,18 @@ describe('repository-search batching', () => {
     navigationDelayMs = 0;
   });
 
+  test('selecting all lets users exclude a repository without closing the picker', async () => {
+    const wrapper = render();
+
+    await wrapper.get('[data-testid="select-all-repositories"]').trigger('click');
+    expect(rows(wrapper).every(isSelected)).toBe(true);
+    await clickRow(wrapper, 2);
+    vi.advanceTimersByTime(400);
+
+    expect(route.query.repos?.split(',')).toEqual(repos.filter((_, i) => i !== 2).map((repo) => repo.slug));
+    expect(wrapper.emitted('close')).toBeUndefined();
+  });
+
   test('keeps the current date range in the URL when applying', async () => {
     route.query = { timeRange: 'past90days', repos: 'repo-0,repo-1' };
     const wrapper = render();

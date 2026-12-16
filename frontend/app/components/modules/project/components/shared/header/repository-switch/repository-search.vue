@@ -26,6 +26,16 @@ SPDX-License-Identifier: MIT
       />
     </label>
 
+    <lfx-button
+      v-if="!search && repositories.length > 1"
+      type="tertiary"
+      size="small"
+      class="self-start"
+      data-testid="select-all-repositories"
+      @click="selectAll"
+    >
+      Select all repositories
+    </lfx-button>
     <hr />
     <!-- Result -->
     <div
@@ -93,6 +103,7 @@ import type { ProjectLinkConfig } from '~/components/modules/project/config/link
 import { useProjectStore } from '~/components/modules/project/store/project.store';
 import LfxArchivedTag from '~/components/shared/components/archived-tag.vue';
 import { normalizeRepoName } from '~/components/shared/utils/helper';
+import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import type { ProjectRepository } from '~~/types/project';
 
@@ -177,17 +188,24 @@ const applySelection = () => {
 
 const scheduleApply = debounce(applySelection, REPO_SELECTION_DEBOUNCE_MS);
 
-const handleReposChange = (repo: RepositoryItem) => {
-  const slugs: string[] = repositories.value.filter((r) => r.name === repo.name).map((r) => r.slug);
-
-  const isSelected = slugs.some((slug) => draftSlugs.value.includes(slug));
-  draftSlugs.value = isSelected ? draftSlugs.value.filter((s) => !slugs.includes(s)) : [...draftSlugs.value, ...slugs];
-
+const updateDraft = (slugs: string[]) => {
+  draftSlugs.value = slugs;
   if (!hasPendingChanges) {
     draftProjectSlug = route.value.params.slug as string | undefined;
   }
   hasPendingChanges = true;
   scheduleApply();
+};
+
+const selectAll = () => {
+  updateDraft(repositories.value.map((repo) => repo.slug));
+};
+
+const handleReposChange = (repo: RepositoryItem) => {
+  const slugs: string[] = repositories.value.filter((r) => r.name === repo.name).map((r) => r.slug);
+
+  const isSelected = slugs.some((slug) => draftSlugs.value.includes(slug));
+  updateDraft(isSelected ? draftSlugs.value.filter((s) => !slugs.includes(s)) : [...draftSlugs.value, ...slugs]);
 };
 
 const cancelPendingSelection = () => {
