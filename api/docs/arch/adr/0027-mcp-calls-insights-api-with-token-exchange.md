@@ -13,7 +13,7 @@ The LFX MCP server (`mcp.lfx.dev`) will expose the Insights Public API as MCP to
 We will have the MCP exchange the signed-in user's MCP token at Auth0 (RFC 8693, through the MCP's Custom Token Exchange profile) for a short-lived token with the Insights API audience, and call the API through the existing Worker. The Worker gains a JWT path next to the `lfi_` PAT path:
 
 - It verifies the token against Auth0's public keys (issuer, Insights audience, RS256, expiry).
-- It checks the client claim against an allow-list that holds only the MCP.
+- It checks the token's `client_id` claim against an allow-list that holds only the MCP.
 - It reads the username and resolves the tier with the existing member-tiers lookup and cache.
 - It forwards `x-tier` and `x-org-id` exactly as it does for PATs.
 
@@ -31,7 +31,7 @@ sequenceDiagram
     U->>M: tools/call (Bearer MCP token)
     alt no cached Insights token
         M->>A0: token exchange, audience Insights
-        A0-->>M: short-lived JWT (username claim, MCP client)
+        A0-->>M: JWT, 3600 s (username claim, client_id = MCP)
     end
     M->>W: Bearer Insights JWT
     W->>W: verify JWT, check client allow-list
@@ -50,7 +50,19 @@ The MCP turns API errors into tool errors and never retries in a loop:
 | `429`                | The limit was hit; wait `Retry-After` seconds and avoid parallel calls |
 | `5xx`                | Insights is temporarily unavailable                                    |
 
-Callers without a user (M2M tokens, static API keys, stdio mode) get no Insights tools in v1.
+Callers without a user (M2M tokens, static API keys, stdio mode) get no Insights tools in v1. The one exception is local development: a stdio server given a developer's own `lfi_` PAT sends it to the API as is, with no exchange.
+
+### Auth0 settings
+
+SSO's open questions, answered from `linuxfoundation/auth0-terraform` (Insights audience added in linuxfoundation/auth0-terraform#447, applied to the production tenant on 2026-12-14) and checked against the code that consumes them:
+
+| Question                                         | Answer                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Can the MCP's exchange target Insights?          | Yes. The `lfx_mcp_token_exchange` Action accepts the Insights Public API (`https://api.insights.linuxfoundation.org/`) as a target audience, next to the LFX V2 API. Only the `LFX MCP Server` client may call it, the same client lfx-mcp already uses for LFX Self Service. That client's id is the one value the Worker's `JWT_CLIENT_IDS` needs. |
+| Does the token carry the username?               | Yes, `http://lfx.dev/claims/username`. The custom-claims Action sets it for the Insights Public API audience; the Worker's PAT exchange already relies on the same claim.                                                                                                                                                                            |
+| Which claim identifies the client?               | `client_id`. The Insights Public API resource server uses the `rfc9068_profile` token dialect, which carries `client_id` and no `azp`. The Worker reads `client_id` and falls back to `azp` (`workers/api-gateway/src/jwt.ts`), so a dialect change would not break it.                                                                              |
+| Token lifetime?                                  | 3600 s, in every tenant (`token_lifetime` of `lfx_insights_public_api`). No refresh tokens (`allow_offline_access = false`), and no client-credentials grant can target the audience. lfx-mcp caches each token per MCP token and drops it 5 minutes before expiry.                                                                                  |
+| Does the exchange recheck the user's MCP access? | No. The Action checks the client, the target audience and the subject token's signature, issuer, audience and expiry, then issues a token for the token's `sub`. Nothing else about the user is checked, so the revocation window under Consequences stands.                                                                                         |
 
 ## Alternatives Considered
 
@@ -88,14 +100,14 @@ Callers without a user (M2M tokens, static API keys, stdio mode) get no Insights
 
 ### Negative
 
-- Insights access through the MCP can't be revoked on its own. The levers are removing the user's MCP access or blocking the LFID in Auth0, and both only stop new sign-ins. The API has no deny-list, so tokens already issued keep working until they expire: the remaining lifetime of the user's MCP token plus that of the last Insights token. If the token exchange rechecks MCP access (an open question for SSO), the window shrinks to one Insights token lifetime.
+- Insights access through the MCP can't be revoked on its own. The levers are removing the user's MCP access or blocking the LFID in Auth0, and both only stop new sign-ins. The API has no deny-list, so tokens already issued keep working until they expire: the remaining lifetime of the user's MCP token plus that of the last Insights token. The exchange doesn't recheck MCP access (see Auth0 settings), so that window stands: in production up to 10800 s for the MCP token (`token_lifetime` of the LFX MCP API) plus 3600 s for the Insights token, about four hours.
 - New Auth0 configuration for a second exchange audience.
 
 ### Ownership
 
 - **Insights team**: the Worker's JWT path and client allow-list, documentation, and the Insights API changes in [ADR-0028](./0028-insights-data-in-the-lfx-mcp.md).
 - **LFX MCP (Pepe Reyero)**: the token exchange, the Insights tools (`explore_lfx_insights`, built from the OpenAPI spec, and `query_lfx_insights`), error mapping, routing guidance and rollout. The tools call `/v1-alpha` until `/v1` ships ([ADR-0021](./0021-rfc-deprecation-sunset-header-formats.md)).
-- **SSO (Robert Detjens) and Insights team**: the Auth0 exchange profile and claims for the Insights audience. Can the existing exchange profile target the Insights audience? Does it carry the username claim? What token lifetime? Which claim identifies the client (`azp` or `client_id`)? Can the exchange recheck MCP access?
+- **SSO (Robert Detjens) and Insights team**: the Auth0 exchange profile and claims for the Insights audience, in `linuxfoundation/auth0-terraform` (answers under Auth0 settings).
 
 ### Follow-ups, not blocking the integration
 
