@@ -130,7 +130,9 @@ The MCP lists the Insights tools only when all of these hold:
 
 - The caller is a signed-in person. M2M tokens and static API keys carry no user, so they never get the tools.
   If a real need appears, the caller uses its own `lfi_` PAT against the API directly.
-- The deployment sets `insights_api_url` (and, in HTTP mode, `insights_api_audience` for the exchange).
+- The deployment sets `insights_api_url` (and, in HTTP mode, `insights_api_audience` for the exchange), and
+  its `tools` list (`LFXMCP_TOOLS`) includes the tool. Both tools are in lfx-mcp's default list, but a
+  deployment that sets its own list must name them.
 - The connection selects the `insights-tools` suite: `https://mcp.lfx.dev/mcp?suites=insights-tools`, or the
   `X-LFX-MCP-Suites: insights-tools` header for clients that can't change the URL.
 
@@ -195,7 +197,9 @@ The API adds:
 4. **Data rules**: the rules ADR-0028 lists as required before launch match in Tinybird and Snowflake, and a
    parity audit confirms it.
 5. **Release and production** (lfx-cdp-insights-ops#1443): release lfx-mcp v0.25.0, promote it to production
-   with `insights_api_url` and `insights_api_audience`.
+   with `insights_api_url` and `insights_api_audience`, and add `query_lfx_insights` and `explore_lfx_insights`
+   to production's explicit `tools` list (`LFXMCP_TOOLS`). Production sets that list, so a tool missing from it
+   is never registered, suite or not.
 6. **Suite trial**: people who select the `insights-tools` suite use the tools in production.
 7. **Normal list** (lfx-cdp-insights-ops#1187): the tools leave the suite and are listed for every signed-in
    person.
