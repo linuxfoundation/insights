@@ -126,7 +126,14 @@ beforeEach(() => {
 });
 
 describe('rate limiting', () => {
-  const get = useAuthApp({ versions: whoami, authKeys: localKeys }, { API_REDIS_URL: redisUrl });
+  const get = useAuthApp(
+    { versions: whoami, authKeys: localKeys },
+    {
+      API_REDIS_URL: redisUrl,
+      API_AUTH0_MCP_CLIENT_ID: 'mcp-client-id',
+      API_AUTH0_PAT_CLIENT_ID: 'pat-client-id',
+    },
+  );
   let jdoe: string;
   let asmith: string;
 
@@ -160,16 +167,25 @@ describe('rate limiting', () => {
     expect([...redis.sets.keys()]).toEqual(['insights-api:ratelimit:jdoe']);
   });
 
-  it('counts each rejection by tier and endpoint', async () => {
+  it.each([
+    ['other', {}],
+    ['mcp', { azp: 'mcp-client-id' }],
+    ['pat', { client_id: 'pat-client-id' }],
+  ])('counts each rejection by tier, endpoint and channel %s', async (channel, claims) => {
     const increment = vi.spyOn(tracer.dogstatsd, 'increment');
+    const token = `Bearer ${await sign({ claims })}`;
     await atDate(t0, async () => {
-      await statuses(6, jdoe);
+      await statuses(6, token);
     });
 
     expect(
       increment.mock.calls.filter(([name]) => name === 'insights.api.ratelimit.rejections'),
     ).toEqual([
-      ['insights.api.ratelimit.rejections', 1, { tier: 'basic', endpoint: '/v1-alpha/whoami' }],
+      [
+        'insights.api.ratelimit.rejections',
+        1,
+        { tier: 'basic', endpoint: '/v1-alpha/whoami', channel },
+      ],
     ]);
     increment.mockRestore();
   });

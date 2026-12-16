@@ -147,6 +147,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   };
 
   app.decorateRequest('username', null);
+  app.decorateRequest('channel', 'none');
 
   for (const entry of versions) {
     await app.register(
