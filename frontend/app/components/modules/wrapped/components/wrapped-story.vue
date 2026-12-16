@@ -17,6 +17,7 @@ SPDX-License-Identifier: MIT
     <div
       ref="frameRef"
       class="wrapped-story relative w-full h-full md:h-[min(calc(100dvh-3rem),860px)] md:w-auto md:aspect-[9/16] md:rounded-3xl overflow-hidden select-none touch-pan-y outline-none [container-type:inline-size]"
+      :class="{ 'wrapped-story--capturing': isExporting }"
       :style="themeStyle"
       tabindex="0"
       role="region"
@@ -39,6 +40,7 @@ SPDX-License-Identifier: MIT
           <div
             :key="currentSlide?.key"
             class="absolute inset-0 flex flex-col px-7 pt-20 pb-14"
+            :data-slide="currentSlide?.key"
           >
             <slot
               v-if="currentSlide"
@@ -46,6 +48,7 @@ SPDX-License-Identifier: MIT
               :index="index"
               :restart="() => go(0)"
               :share="share"
+              :download-pdf="downloadPdf"
             />
           </div>
         </transition>
@@ -81,6 +84,12 @@ SPDX-License-Identifier: MIT
           </div>
         </div>
         <div class="flex items-center justify-end gap-1 wrapped-story__controls">
+          <span
+            v-if="isExporting"
+            class="text-xs font-semibold mr-1"
+          >
+            Preparing PDF {{ exportProgress }}/{{ props.slides.length }}
+          </span>
           <lfx-icon-button
             :icon="isPaused ? 'play' : 'pause'"
             type="transparent"
@@ -95,6 +104,14 @@ SPDX-License-Identifier: MIT
             title="Save slide as image"
             :disabled="isSaving"
             @click="saveImage()"
+          />
+          <lfx-icon-button
+            icon="file-pdf"
+            type="transparent"
+            size="small"
+            title="Download all slides as PDF"
+            :disabled="isSaving"
+            @click="downloadPdf()"
           />
           <lfx-icon-button
             icon="xmark"
@@ -139,15 +156,17 @@ import {
 } from '@vueuse/core';
 import html2canvas from 'html2canvas';
 import { storeToRefs } from 'pinia';
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, provide, ref, watch } from 'vue';
 
 import LfxShareGlobal from '~/components/shared/modules/share/components/share-global.vue';
 import { useShareStore } from '~/components/shared/modules/share/store/share.store';
+import { toImageProxySrc } from '~/components/shared/utils/url';
 import LfxIconButton from '~/components/uikit/icon-button/icon-button.vue';
 import useToastService from '~/components/uikit/toast/toast.service';
 import LfxToast from '~/components/uikit/toast/toast.vue';
 import { ToastTypesEnum } from '~/components/uikit/toast/types/toast.types';
 
+import { WRAPPED_STATIC_KEY } from '../composables/use-count-up';
 import { type WrappedSlideConfig, wrappedThemes } from '../config/wrapped-themes';
 
 const SLIDE_DURATION_MS = 7000;
@@ -176,6 +195,10 @@ const elapsed = ref(0);
 const holding = ref(false);
 const manualPause = ref(false);
 const isSaving = ref(false);
+const isExporting = ref(false);
+const exportProgress = ref(0);
+
+provide(WRAPPED_STATIC_KEY, isExporting);
 
 const currentSlide = computed(() => props.slides[index.value]);
 const isLast = computed(() => index.value >= props.slides.length - 1);
@@ -259,19 +282,43 @@ const share = () => {
   });
 };
 
+const waitForImages = (root: HTMLElement) =>
+  Promise.all(
+    Array.from(root.querySelectorAll('img'))
+      .filter((image) => !image.complete)
+      .map(
+        (image) =>
+          new Promise((resolve) => {
+            image.addEventListener('load', resolve, { once: true });
+            image.addEventListener('error', resolve, { once: true });
+          }),
+      ),
+  );
+
+// Logo hosts send no CORS headers, so remote images switch to the same-origin proxy before a capture.
+const proxyRemoteImages = (root: HTMLElement) => {
+  root.querySelectorAll('img').forEach((image) => {
+    const src = image.getAttribute('src');
+    if (src && /^https?:/.test(src) && new URL(src).origin !== window.location.origin) {
+      image.src = toImageProxySrc(src);
+    }
+  });
+  return waitForImages(root);
+};
+
 const saveImage = async () => {
   if (!slideRef.value || isSaving.value) return;
   isSaving.value = true;
   try {
     await document.fonts.ready;
     await nextTick();
+    await proxyRemoteImages(slideRef.value);
     const canvas = await html2canvas(slideRef.value, {
       useCORS: true,
       allowTaint: false,
       imageTimeout: 5000,
       backgroundColor: null,
       scale: 2,
-      // Animations restart in the clone, so freeze everything at its final state.
       onclone: (_doc, element) => element.classList.add('wrapped-story--capturing'),
     });
     const link = document.createElement('a');
@@ -282,6 +329,61 @@ const saveImage = async () => {
     console.error('Failed to save Wrapped slide', error);
     showToast('Could not save the image. Try again.', ToastTypesEnum.negative);
   } finally {
+    isSaving.value = false;
+  }
+};
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+// The out-in transition swaps slides over a few frames, so wait until only the settled target slide is left.
+const waitForSlide = async (key: string) => {
+  for (let frame = 0; frame < 120; frame += 1) {
+    const slides = slideRef.value?.querySelectorAll<HTMLElement>('[data-slide]') ?? [];
+    const slide = slides[0];
+    const settled = slide && !Array.from(slide.classList).some((name) => name.startsWith('wrapped-slide-'));
+    if (slides.length === 1 && slide?.dataset.slide === key && settled) return;
+    await nextFrame();
+  }
+};
+
+// Renders every slide in its final state and saves them as one PDF, a page per slide.
+const downloadPdf = async () => {
+  if (!slideRef.value || isSaving.value) return;
+  isSaving.value = true;
+  isExporting.value = true;
+  const startIndex = index.value;
+  try {
+    const { jsPDF } = await import('jspdf');
+    const { width, height } = slideRef.value.getBoundingClientRect();
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: [width, height] });
+    // Unmount the current slide first, so its numbers remount at their final value.
+    index.value = -1;
+    await nextTick();
+    for (let slideIndex = 0; slideIndex < props.slides.length; slideIndex += 1) {
+      exportProgress.value = slideIndex + 1;
+      index.value = slideIndex;
+      await waitForSlide(props.slides[slideIndex]!.key);
+      await refit();
+      await proxyRemoteImages(slideRef.value);
+      const canvas = await html2canvas(slideRef.value, {
+        useCORS: true,
+        allowTaint: false,
+        imageTimeout: 5000,
+        backgroundColor: null,
+        scale: 2,
+        onclone: (_doc, element) => element.classList.add('wrapped-story--capturing'),
+      });
+      if (slideIndex > 0) pdf.addPage([width, height], 'portrait');
+      pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, width, height);
+    }
+    pdf.save(`${props.fileName}.pdf`);
+  } catch (error) {
+    console.error('Failed to save Wrapped PDF', error);
+    showToast('Could not create the PDF. Try again.', ToastTypesEnum.negative);
+  } finally {
+    index.value = startIndex;
+    elapsed.value = 0;
+    isExporting.value = false;
     isSaving.value = false;
   }
 };
@@ -358,6 +460,11 @@ export default {
 .wrapped-story--capturing {
   animation: none !important;
   transition: none !important;
+}
+
+// html2canvas draws digits one by one, so tabular widths leave gaps around a "1".
+.wrapped-story--capturing .tabular-nums {
+  font-variant-numeric: normal;
 }
 
 .wrapped-slide-enter-active,

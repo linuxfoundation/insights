@@ -10,7 +10,7 @@ SPDX-License-Identifier: MIT
     :file-name="`${props.data.collection?.slug || 'open-source'}-${props.data.year}-wrapped`"
     @close="emit('close')"
   >
-    <template #default="{ slide, restart, share }">
+    <template #default="{ slide, restart, share, downloadPdf }">
       <!-- Intro -->
       <template v-if="slide.key === 'intro'">
         <p class="wr-line text-xl wr-in">
@@ -222,7 +222,10 @@ SPDX-License-Identifier: MIT
             <dd class="wr-display text-3xl mt-1 min-w-0">{{ stat.value }}</dd>
           </div>
         </dl>
-        <div class="mt-auto flex flex-wrap gap-3">
+        <div
+          class="mt-auto flex flex-wrap gap-3"
+          data-html2canvas-ignore
+        >
           <lfx-button
             type="tertiary"
             button-style="pill"
@@ -238,6 +241,14 @@ SPDX-License-Identifier: MIT
           >
             <lfx-icon name="share-nodes" />
             Share
+          </lfx-button>
+          <lfx-button
+            type="tertiary"
+            button-style="pill"
+            @click="downloadPdf()"
+          >
+            <lfx-icon name="file-pdf" />
+            Download PDF
           </lfx-button>
           <nuxt-link :to="{ name: LfxRoutes.WRAPPED }">
             <lfx-button
