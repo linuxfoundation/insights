@@ -188,14 +188,14 @@ The API adds:
 1. **Auth0** (shipped): the MCP's exchange profile issues Insights-audience tokens with the username claim,
    3600 s (linuxfoundation/auth0-terraform#447, applied to the production tenant on 2026-12-14). Dev and staging
    have no Insights API, so the real exchange first runs in production.
-2. **Worker** (shipped): the JWT path. It stays off until the `LFX MCP Server` client id is added to the
-   production Worker's `JWT_CLIENT_IDS`.
+2. **Worker** (shipped): the JWT path, on in production: the `LFX MCP Server` client id is in the production
+   Worker's `JWT_CLIENT_IDS`.
 3. **MCP** (merged): the Insights tools in the `insights-tools` suite, the token exchange, the error mapping
    above, slug candidates, contract tests and the local PAT (linuxfoundation/lfx-mcp#240 to #244).
 4. **Data rules**: the rules ADR-0028 lists as required before launch match in Tinybird and Snowflake, and a
    parity audit confirms it.
 5. **Release and production** (lfx-cdp-insights-ops#1443): release lfx-mcp v0.25.0, promote it to production
-   with `insights_api_url` and `insights_api_audience`, and add the MCP client to `JWT_CLIENT_IDS`.
+   with `insights_api_url` and `insights_api_audience`.
 6. **Suite trial**: people who select the `insights-tools` suite use the tools in production.
 7. **Normal list** (lfx-cdp-insights-ops#1187): the tools leave the suite and are listed for every signed-in
    person.
