@@ -141,6 +141,10 @@ export default {
           // Stale-while-revalidate is off so a stale cached 200 cannot mask a blocked org's 404.
           '/api/organization-page/**': { cache: { maxAge: shortCache, base: 'redis', swr: false } },
           '/company/**': { cache: { maxAge: longCache, base: 'redis', swr: false } },
+          // Stale-while-revalidate is off so a stale cached 200 cannot mask a hidden project's 404.
+          '/api/wrapped/project/:slug': {
+            cache: { maxAge: shortCache, base: 'redis', swr: false },
+          },
           '**': { cache: { maxAge: longCache, base: 'redis' } },
         }
       : {}),

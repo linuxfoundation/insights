@@ -182,6 +182,19 @@ describe('caching configuration', () => {
     expect(dev.routeRules['/api/organization-page/**']).toBeUndefined();
   });
 
+  test('project wrapped API disables stale-while-revalidate in production only', async () => {
+    const prod = await loadCachingConfig('production');
+    const matcher = toRouteMatcher(createRouter({ routes: prod.routeRules }));
+    const effectiveRule = (path: string) => Object.assign({}, ...matcher.matchAll(path));
+
+    for (const path of ['/api/wrapped/project/cncf', '/api/wrapped/project/_']) {
+      expect(effectiveRule(path).cache).toEqual({ maxAge: 3600, base: 'redis', swr: false });
+    }
+
+    const dev = await loadCachingConfig('development');
+    expect(dev.routeRules['/api/wrapped/project/:slug']).toBeUndefined();
+  });
+
   test('never caches the login-gated API docs, even under the catch-all redis rule', async () => {
     const cachingConfig = await loadCachingConfig('production');
     const matcher = toRouteMatcher(createRouter({ routes: cachingConfig.routeRules }));
