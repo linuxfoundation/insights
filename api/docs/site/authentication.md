@@ -47,7 +47,10 @@ that window if a token may have been compromised.
 
 ## What determines your rate limit
 
-Your rate limit belongs to your LFID, so all of your PATs share it. Your tier sets its size:
+Your rate limit belongs to your LFID, so all of your PATs share it. So do the calls the LFX MCP
+server makes on your behalf through its `query_lfx_insights` and `explore_lfx_insights` tools: a
+`429` on a PAT request can come from your MCP usage, and a rate-limit error in the LFX MCP can
+come from your PAT traffic. Your tier sets the limit's size:
 premium if your organization holds an LFX membership, basic otherwise. The `X-RateLimit-Limit`
 header on each response reports your current limit. See the quickstart's
 [rate limit section](/#watch-your-rate-limit) for how limits are enforced and reported.

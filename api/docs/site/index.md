@@ -65,12 +65,16 @@ list of error codes you may encounter.
 
 ## 4. Watch your rate limit {#watch-your-rate-limit}
 
-You can make a set number of requests per second, shared across all of your PATs. Your
+You can make a set number of requests per second, shared across all of your PATs and the
+calls the LFX MCP server makes on your behalf (its `query_lfx_insights` and
+`explore_lfx_insights` tools). Your
 tier sets that number, and the `X-RateLimit-Limit` header reports it. Once you hit that
 limit, the API responds with
 `429 Too Many Requests` and a `Retry-After` header
 telling you how long to wait before trying again. Rate-limit accounting is returned on
 every response via `X-RateLimit-*` headers so you can back off before you ever see a 429.
+Because the limit is shared, a 429 can come from your other usage: heavy LFX MCP use can
+rate-limit your scripts, and the other way round.
 
 If you are building a batch job or pipeline, prefer iterating with the cursor-based
 pagination described in [Pagination](/pagination) rather than polling in a tight loop, and
