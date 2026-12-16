@@ -47,7 +47,12 @@ const bearer = async (username: string) =>
 describe('request telemetry', () => {
   const get = useAuthApp(
     { authKeys: localKeys, versions: projects },
-    { API_TB_HOST: tinybirdHost, API_TB_TOKEN: 'test-token' },
+    {
+      API_TB_HOST: tinybirdHost,
+      API_TB_TOKEN: 'test-token',
+      API_AUTH0_MCP_CLIENT_ID: 'mcp-client-id',
+      API_AUTH0_PAT_CLIENT_ID: 'pat-client-id',
+    },
   );
 
   beforeEach(() => {
@@ -55,15 +60,21 @@ describe('request telemetry', () => {
     trace.mockClear();
   });
 
-  it('tags the trace with the caller LFID and tier', async () => {
+  it('tags the trace with the caller LFID, tier and channel', async () => {
     const token = await bearer('jdoe');
+    const mcp = `Bearer ${await sign({ claims: { azp: 'mcp-client-id' } })}`;
+    const pat = `Bearer ${await sign({ claims: { client_id: 'pat-client-id' } })}`;
 
     await get('/v1-alpha/projects/kubernetes', token);
     await get('/v1-alpha/projects/kubernetes', token, { 'x-tier': 'gold' });
+    await get('/v1-alpha/projects/kubernetes', mcp);
+    await get('/v1-alpha/projects/kubernetes', pat);
 
     expect(setUser.mock.calls).toEqual([
-      [{ id: 'jdoe', tier: 'basic' }],
-      [{ id: 'jdoe', tier: 'premium' }],
+      [{ id: 'jdoe', tier: 'basic', channel: 'other' }],
+      [{ id: 'jdoe', tier: 'premium', channel: 'other' }],
+      [{ id: 'jdoe', tier: 'basic', channel: 'mcp' }],
+      [{ id: 'jdoe', tier: 'basic', channel: 'pat' }],
     ]);
   });
 

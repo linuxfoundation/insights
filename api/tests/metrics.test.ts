@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 import tracer from 'dd-trace';
 import type { FastifyBaseLogger } from 'fastify';
+import { generateKeyPair } from 'jose';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { BuildAppOptions } from '../src/app.js';
@@ -58,10 +59,19 @@ const projects: BuildAppOptions['versions'] = [
 const calls = (spy: typeof increment | typeof distribution, metric: string) =>
   spy.mock.calls.filter(([name]) => name === metric).map(([, value, tags]) => [value, tags]);
 
+const mcpClient = 'mcp-client-id';
+const patClient = 'pat-client-id';
+const otherKey = (await generateKeyPair('RS256')).privateKey;
+
 describe('custom metrics', () => {
   const get = useAuthApp(
     { authKeys: localKeys, versions: projects },
-    { API_TB_HOST: tinybirdHost, API_TB_TOKEN: 'test-token' },
+    {
+      API_TB_HOST: tinybirdHost,
+      API_TB_TOKEN: 'test-token',
+      API_AUTH0_MCP_CLIENT_ID: mcpClient,
+      API_AUTH0_PAT_CLIENT_ID: patClient,
+    },
   );
 
   beforeEach(() => {
@@ -69,7 +79,7 @@ describe('custom metrics', () => {
     distribution.mockClear();
   });
 
-  it('counts and times each request by endpoint, version, status class and tier', async () => {
+  it('counts and times each request by endpoint, version, status class, tier and channel', async () => {
     await get('/v1-alpha/projects/kubernetes', `Bearer ${await sign()}`, { 'x-tier': 'gold' });
 
     const tags = {
@@ -77,6 +87,7 @@ describe('custom metrics', () => {
       version: 'v1-alpha',
       status_class: '2xx',
       tier: 'premium',
+      channel: 'other',
     };
     expect(calls(increment, 'insights.api.request.count')).toEqual([[1, tags]]);
     expect(calls(distribution, 'insights.api.request.duration')).toEqual([
@@ -84,7 +95,7 @@ describe('custom metrics', () => {
     ]);
   });
 
-  it('tags a request without a verified caller with tier none', async () => {
+  it('tags a request without a verified caller with tier and channel none', async () => {
     await get('/v1-alpha/projects/kubernetes');
 
     expect(calls(increment, 'insights.api.request.count')).toEqual([
@@ -95,14 +106,56 @@ describe('custom metrics', () => {
           version: 'v1-alpha',
           status_class: '4xx',
           tier: 'none',
+          channel: 'none',
         },
       ],
     ]);
   });
 
-  it('counts auth failures by reason', async () => {
-    const expired = await sign({ exp: Math.floor(Date.now() / 1000) - 60 });
-    const wrongAudience = await sign({ aud: 'https://elsewhere.test/' });
+  it.each([
+    ['the MCP client in client_id', { client_id: mcpClient }, 'mcp'],
+    ['the MCP client in azp', { azp: mcpClient }, 'mcp'],
+    ['the PAT client in client_id', { client_id: patClient }, 'pat'],
+    ['the PAT client in azp', { azp: patClient }, 'pat'],
+    ['client_id ahead of azp', { client_id: patClient, azp: mcpClient }, 'pat'],
+    ['another client', { client_id: 'some-other-client' }, 'other'],
+    ['no client claim', {}, 'other'],
+    ['an empty client claim', { client_id: '' }, 'other'],
+    ['a client claim that is not a string', { client_id: 42 }, 'other'],
+  ])('tags a token with %s as channel %s', async (_name, claims, channel) => {
+    await get('/v1-alpha/projects/kubernetes', `Bearer ${await sign({ claims })}`);
+
+    const tags = expect.objectContaining({ status_class: '2xx', channel });
+    expect(calls(increment, 'insights.api.request.count')).toEqual([[1, tags]]);
+    expect(calls(distribution, 'insights.api.request.duration')).toEqual([
+      [expect.any(Number), tags],
+    ]);
+  });
+
+  it('tags channel other when the client ids are not configured', async () => {
+    vi.stubEnv('API_AUTH0_MCP_CLIENT_ID', '');
+    vi.stubEnv('API_AUTH0_PAT_CLIENT_ID', '');
+
+    await get(
+      '/v1-alpha/projects/kubernetes',
+      `Bearer ${await sign({ claims: { azp: mcpClient } })}`,
+    );
+
+    expect(calls(increment, 'insights.api.request.count')).toEqual([
+      [1, expect.objectContaining({ channel: 'other' })],
+    ]);
+  });
+
+  it('counts auth failures by reason and channel', async () => {
+    const expired = await sign({
+      exp: Math.floor(Date.now() / 1000) - 60,
+      claims: { client_id: mcpClient },
+    });
+    const wrongAudience = await sign({
+      aud: 'https://elsewhere.test/',
+      claims: { azp: patClient },
+    });
+    const foreignSignature = await sign({ key: otherKey, claims: { client_id: mcpClient } });
 
     await get('/v1-alpha/projects/kubernetes');
     await get('/v1-alpha/projects/kubernetes', `Bearer ${expired}`);
@@ -111,12 +164,26 @@ describe('custom metrics', () => {
       '/v1-alpha/projects/kubernetes',
       `Bearer ${await sign({ claims: { 'http://lfx.dev/claims/username': '' } })}`,
     );
+    await get('/v1-alpha/projects/kubernetes', `Bearer ${foreignSignature}`);
 
     expect(calls(increment, 'insights.api.auth.failures')).toEqual([
-      [1, { reason: 'missing' }],
-      [1, { reason: 'expired' }],
-      [1, { reason: 'invalid_jwt' }],
-      [1, { reason: 'invalid_jwt' }],
+      [1, { reason: 'missing', channel: 'none' }],
+      [1, { reason: 'expired', channel: 'mcp' }],
+      [1, { reason: 'invalid_jwt', channel: 'pat' }],
+      [1, { reason: 'invalid_jwt', channel: 'other' }],
+      [1, { reason: 'invalid_jwt', channel: 'none' }],
+    ]);
+    expect(
+      calls(increment, 'insights.api.request.count').map(([, tags]) => [
+        (tags as { status_class: string }).status_class,
+        (tags as { channel: string }).channel,
+      ]),
+    ).toEqual([
+      ['4xx', 'none'],
+      ['4xx', 'mcp'],
+      ['4xx', 'pat'],
+      ['4xx', 'other'],
+      ['4xx', 'none'],
     ]);
   });
 

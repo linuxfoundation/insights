@@ -90,6 +90,7 @@ export function rateLimit(log: FastifyBaseLogger) {
       countMetric('ratelimit.rejections', {
         tier,
         endpoint: request.routeOptions.url ?? 'unmatched',
+        channel: request.channel,
       });
       reply.header('retry-after', RESET_SECONDS);
       throw new RateLimitedError(limit);
