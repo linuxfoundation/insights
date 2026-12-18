@@ -96,7 +96,7 @@ const loadingMoreProjects = ref<boolean>(false);
 
 const projectPageSize = 10;
 const projectLimit = ref<number>(projectPageSize);
-let moreProjectsRequestId = 0;
+let searchRequestId = 0;
 
 const fetchSearchResults = () => {
   searchQuery.value = search.value;
@@ -104,7 +104,7 @@ const fetchSearchResults = () => {
     return;
   }
   projectLimit.value = projectPageSize;
-  moreProjectsRequestId += 1;
+  const requestId = ++searchRequestId;
   loadingMoreProjects.value = false;
   loading.value = true;
   (
@@ -113,6 +113,10 @@ const fetchSearchResults = () => {
     }) as Promise<SearchResults>
   )
     .then((res: SearchResults) => {
+      // A newer search or Show more superseded this request.
+      if (requestId !== searchRequestId) {
+        return;
+      }
       projects.value = res.projects;
       hasMoreProjects.value = !!res.hasMoreProjects;
       repositories.value = res.repositories;
@@ -120,6 +124,9 @@ const fetchSearchResults = () => {
       organizations.value = res.organizations;
     })
     .catch(() => {
+      if (requestId !== searchRequestId) {
+        return;
+      }
       projects.value = [];
       hasMoreProjects.value = false;
       repositories.value = [];
@@ -127,12 +134,14 @@ const fetchSearchResults = () => {
       organizations.value = [];
     })
     .finally(() => {
-      loading.value = false;
+      if (requestId === searchRequestId) {
+        loading.value = false;
+      }
     });
 };
 
 const fetchMoreProjects = () => {
-  const requestId = ++moreProjectsRequestId;
+  const requestId = ++searchRequestId;
   const nextLimit = projectLimit.value + projectPageSize;
   loadingMoreProjects.value = true;
   (
@@ -142,7 +151,7 @@ const fetchMoreProjects = () => {
   )
     .then((res: SearchResults) => {
       // A newer search or Show more superseded this request.
-      if (requestId !== moreProjectsRequestId) {
+      if (requestId !== searchRequestId) {
         return;
       }
       projectLimit.value = nextLimit;
@@ -153,7 +162,7 @@ const fetchMoreProjects = () => {
       // Keep the button so the user can retry.
     })
     .finally(() => {
-      if (requestId === moreProjectsRequestId) {
+      if (requestId === searchRequestId) {
         loadingMoreProjects.value = false;
       }
     });
