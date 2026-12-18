@@ -31,6 +31,7 @@ export interface SearchResponse {
  * Query Parameters:
  * - query (string, optional): The search term to query collections, projects, repositories, and organizations.
  * - limit (number, optional): The maximum number of results to return (default: 10).
+ * - projectLimit (number, optional): How many projects to return, 10 to 100 (default: 10).
  * - excludeFoundationProjects (boolean, optional): Drops projects named exactly like a foundation
  *   collection that groups more than one other project (default: false). Used by the Wrapped search.
  *
@@ -39,6 +40,7 @@ export interface SearchResponse {
  * - repositories (Array<SearchResponse>): A list of search results of type "repository".
  * - collections (Array<SearchResponse>): A list of search results of type "collection".
  * - organizations (Array<SearchResponse>): A list of search results of type "organization".
+ * - hasMoreProjects (boolean): Whether more projects match than projectLimit.
  *
  * Search Response Object (SearchResponse):
  * - type (string): The type identifier for the search result (e.g., "project", "repository", "collection", "organization").
@@ -61,12 +63,17 @@ export default defineEventHandler(async (event) => {
   const organizations: SearchOrganization[] = [];
 
   const limit: number = 10;
+  const requestedProjectLimit = Math.floor(Number(query?.projectLimit)) || limit;
+  const maxProjectLimit = 100;
+  const projectLimit = Math.min(Math.max(requestedProjectLimit, limit), maxProjectLimit);
 
   try {
     const res = await fetchFromTinybird<SearchResponse[]>(
       '/v0/pipes/search_collections_projects_repos.json',
       {
         limit,
+        // One extra row tells us whether to offer more projects.
+        projectLimit: projectLimit + 1,
         search: searchQuery,
         ...(excludeFoundationProjects && { excludeFoundationProjects }),
       },
@@ -109,7 +116,8 @@ export default defineEventHandler(async (event) => {
     }
 
     return {
-      projects,
+      projects: projects.slice(0, projectLimit),
+      hasMoreProjects: projects.length > projectLimit && projectLimit < maxProjectLimit,
       repositories,
       collections,
       organizations,
