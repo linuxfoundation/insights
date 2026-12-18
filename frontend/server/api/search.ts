@@ -64,7 +64,8 @@ export default defineEventHandler(async (event) => {
 
   const limit: number = 10;
   const requestedProjectLimit = Math.floor(Number(query?.projectLimit)) || limit;
-  const projectLimit = Math.min(Math.max(requestedProjectLimit, limit), 100);
+  const maxProjectLimit = 100;
+  const projectLimit = Math.min(Math.max(requestedProjectLimit, limit), maxProjectLimit);
 
   try {
     const res = await fetchFromTinybird<SearchResponse[]>(
@@ -116,7 +117,7 @@ export default defineEventHandler(async (event) => {
 
     return {
       projects: projects.slice(0, projectLimit),
-      hasMoreProjects: projects.length > projectLimit,
+      hasMoreProjects: projects.length > projectLimit && projectLimit < maxProjectLimit,
       repositories,
       collections,
       organizations,

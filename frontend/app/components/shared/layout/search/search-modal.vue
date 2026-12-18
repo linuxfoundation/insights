@@ -96,6 +96,7 @@ const loadingMoreProjects = ref<boolean>(false);
 
 const projectPageSize = 10;
 const projectLimit = ref<number>(projectPageSize);
+let moreProjectsRequestId = 0;
 
 const fetchSearchResults = () => {
   searchQuery.value = search.value;
@@ -103,6 +104,8 @@ const fetchSearchResults = () => {
     return;
   }
   projectLimit.value = projectPageSize;
+  moreProjectsRequestId += 1;
+  loadingMoreProjects.value = false;
   loading.value = true;
   (
     $fetch('/api/search', {
@@ -129,17 +132,17 @@ const fetchSearchResults = () => {
 };
 
 const fetchMoreProjects = () => {
-  const query = searchQuery.value;
+  const requestId = ++moreProjectsRequestId;
   const nextLimit = projectLimit.value + projectPageSize;
   loadingMoreProjects.value = true;
   (
     $fetch('/api/search', {
-      query: { query, projectLimit: nextLimit },
+      query: { query: searchQuery.value, projectLimit: nextLimit },
     }) as Promise<SearchResults>
   )
     .then((res: SearchResults) => {
-      // Drop the response if the user typed a new query meanwhile.
-      if (query !== searchQuery.value) {
+      // A newer search or Show more superseded this request.
+      if (requestId !== moreProjectsRequestId) {
         return;
       }
       projectLimit.value = nextLimit;
@@ -147,10 +150,12 @@ const fetchMoreProjects = () => {
       hasMoreProjects.value = !!res.hasMoreProjects;
     })
     .catch(() => {
-      hasMoreProjects.value = false;
+      // Keep the button so the user can retry.
     })
     .finally(() => {
-      loadingMoreProjects.value = false;
+      if (requestId === moreProjectsRequestId) {
+        loadingMoreProjects.value = false;
+      }
     });
 };
 

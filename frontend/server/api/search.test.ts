@@ -95,4 +95,28 @@ describe('GET /api/search', () => {
 
     expect(res.hasMoreProjects).toBe(false);
   });
+
+  it.each([
+    ['20', 21, 20, true],
+    ['20', 15, 15, false],
+    ['100', 101, 100, false],
+  ])(
+    'returns up to projectLimit=%s projects from %i rows',
+    async (requested, rows, expected, hasMore) => {
+      vi.mocked(getQuery).mockReturnValueOnce({ query: 'eve', projectLimit: requested });
+      const data = Array.from({ length: rows }, (_, i) => ({
+        type: 'project',
+        id: `${i}`,
+        name: `P${i}`,
+        slug: `p${i}`,
+        logo: null,
+      }));
+      mockFetchFromTinybird.mockResolvedValue({ data });
+
+      const res = await handler({} as H3Event);
+
+      expect(res.projects).toHaveLength(expected);
+      expect(res.hasMoreProjects).toBe(hasMore);
+    },
+  );
 });
