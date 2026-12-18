@@ -33,4 +33,5 @@ export interface SearchResults {
   repositories: SearchRepository[];
   collections: SearchCollection[];
   organizations: SearchOrganization[];
+  hasMoreProjects?: boolean;
 }

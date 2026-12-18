@@ -86,7 +86,7 @@ export const ROUTE_QUERIES: Record<string, ReadQuery> = {
   '/api/report/health-score-coverage/lifecycle': { keys: ['scope'] },
   '/api/report/health-score-coverage/signal-availability-lf': {},
   '/api/report/health-score-coverage/signal-scores': {},
-  '/api/search': { keys: ['excludeFoundationProjects', 'query'] },
+  '/api/search': { keys: ['excludeFoundationProjects', 'projectLimit', 'query'] },
   '/api/seo/sitemap/blog': {},
   '/api/seo/sitemap/collections': {},
   '/api/seo/sitemap/docs': {},

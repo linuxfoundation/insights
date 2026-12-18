@@ -50,6 +50,9 @@ SPDX-License-Identifier: MIT
           :repositories="repositories"
           :collections="collections"
           :organizations="organizations"
+          :has-more-projects="hasMoreProjects"
+          :loading-more-projects="loadingMoreProjects"
+          @show-more-projects="fetchMoreProjects"
         />
       </div>
     </div>
@@ -88,12 +91,18 @@ const projects = ref<SearchProject[]>([]);
 const repositories = ref<SearchRepository[]>([]);
 const collections = ref<SearchCollection[]>([]);
 const organizations = ref<SearchOrganization[]>([]);
+const hasMoreProjects = ref<boolean>(false);
+const loadingMoreProjects = ref<boolean>(false);
+
+const projectPageSize = 10;
+const projectLimit = ref<number>(projectPageSize);
 
 const fetchSearchResults = () => {
   searchQuery.value = search.value;
   if (searchQuery.value.length === 0) {
     return;
   }
+  projectLimit.value = projectPageSize;
   loading.value = true;
   (
     $fetch('/api/search', {
@@ -102,18 +111,46 @@ const fetchSearchResults = () => {
   )
     .then((res: SearchResults) => {
       projects.value = res.projects;
+      hasMoreProjects.value = !!res.hasMoreProjects;
       repositories.value = res.repositories;
       collections.value = res.collections;
       organizations.value = res.organizations;
     })
     .catch(() => {
       projects.value = [];
+      hasMoreProjects.value = false;
       repositories.value = [];
       collections.value = [];
       organizations.value = [];
     })
     .finally(() => {
       loading.value = false;
+    });
+};
+
+const fetchMoreProjects = () => {
+  const query = searchQuery.value;
+  const nextLimit = projectLimit.value + projectPageSize;
+  loadingMoreProjects.value = true;
+  (
+    $fetch('/api/search', {
+      query: { query, projectLimit: nextLimit },
+    }) as Promise<SearchResults>
+  )
+    .then((res: SearchResults) => {
+      // Drop the response if the user typed a new query meanwhile.
+      if (query !== searchQuery.value) {
+        return;
+      }
+      projectLimit.value = nextLimit;
+      projects.value = res.projects;
+      hasMoreProjects.value = !!res.hasMoreProjects;
+    })
+    .catch(() => {
+      hasMoreProjects.value = false;
+    })
+    .finally(() => {
+      loadingMoreProjects.value = false;
     });
 };
 
