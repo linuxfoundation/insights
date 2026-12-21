@@ -151,12 +151,13 @@ The MCP exposes Insights through two tools: `explore_lfx_insights`, which finds 
 endpoints from the OpenAPI spec, and `query_lfx_insights`, which runs one endpoint. They call `/v1-alpha`
 until `/v1` ships.
 
-| Question                                                                                | Answered by           |
-| --------------------------------------------------------------------------------------- | --------------------- |
-| Foundations, the LF hierarchy, Salesforce, CRM accounts, marketing                      | Snowflake (LFX Lens)  |
-| Collections, Insights metrics (such as the health score), projects as shown in Insights | Insights              |
-| Data both have, when Snowflake can't answer                                             | Insights, as fallback |
-| Users who aren't LF staff                                                               | Insights only         |
+Each question has one source, chosen by what it is about; the MCP never falls back from one to the other.
+
+| Question                                                                                                                                                                        | Answered by          |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Activity on LF projects and foundations, the LF hierarchy, memberships, Salesforce, CRM accounts, events, training, meetings, marketing, a foundation's average health          | Snowflake (LFX Lens) |
+| Collections, one project's health score, badges, security, packages, development metrics, contributor retention, the OSS Index, projects outside the LF, Insights asked by name | Insights             |
+| Users who aren't LF staff                                                                                                                                                       | Insights only        |
 
 Where both serve the same data, Tinybird and dbt apply the same business rules
 ([ADR-0028](../../api/docs/arch/adr/0028-insights-data-in-the-lfx-mcp.md)).

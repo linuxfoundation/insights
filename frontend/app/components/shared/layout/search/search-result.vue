@@ -52,6 +52,19 @@ SPDX-License-Identifier: MIT
             type="project"
           />
         </nuxt-link>
+        <div
+          v-if="props.hasMoreProjects"
+          class="px-3 py-1"
+        >
+          <lfx-button
+            type="transparent"
+            size="small"
+            :loading="props.loadingMoreProjects"
+            @click="emit('showMoreProjects')"
+          >
+            Show more projects
+          </lfx-button>
+        </div>
       </section>
       <section
         v-if="tab === 'projects' && props.projects.length === 0"
@@ -218,15 +231,25 @@ import LfxArchivedTag from '~/components/shared/components/archived-tag.vue';
 import { LfxRoutes } from '~/components/shared/types/routes';
 import { normalizeRepoName } from '~/components/shared/utils/helper';
 import LfxAvatar from '~/components/uikit/avatar/avatar.vue';
+import LfxButton from '~/components/uikit/button/button.vue';
 import LfxIcon from '~/components/uikit/icon/icon.vue';
 import LfxTabs from '~/components/uikit/tabs/tabs.vue';
 import type { SearchCollection, SearchOrganization, SearchProject, SearchRepository } from '~~/types/search';
 
-const props = defineProps<{
-  projects: SearchProject[];
-  repositories: SearchRepository[];
-  collections: SearchCollection[];
-  organizations: SearchOrganization[];
+const props = withDefaults(
+  defineProps<{
+    projects: SearchProject[];
+    repositories: SearchRepository[];
+    collections: SearchCollection[];
+    organizations: SearchOrganization[];
+    hasMoreProjects?: boolean;
+    loadingMoreProjects?: boolean;
+  }>(),
+  { hasMoreProjects: false, loadingMoreProjects: false },
+);
+
+const emit = defineEmits<{
+  showMoreProjects: [];
 }>();
 
 const route = useRoute();

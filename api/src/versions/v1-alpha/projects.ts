@@ -137,7 +137,7 @@ const ProjectListQuery = Type.Object({
     Type.String({
       maxLength: 200,
       description:
-        'Case-insensitive text to find in the project name, matched literally. Empty means no filter.',
+        'Case-insensitive text to find in the project name or slug, matched literally. Empty means no filter.',
     }),
   ),
   sourceId: Type.Optional(
@@ -244,7 +244,7 @@ const projectRoutes: FastifyPluginAsyncTypebox = async (scope) => {
         description:
           'Returns the projects in Insights, one page at a time, with the fields `GET /v1-alpha/projects/{slug}` returns. ' +
           '`sourceId` is the identifier of each project in LFX. ' +
-          '`search` keeps the projects whose name contains it, ignoring case. ' +
+          '`search` keeps the projects whose name or slug contains it, ignoring case. ' +
           '`sourceId` keeps the project with that LFX identifier, so a caller holding an LFX project can find it in Insights; the page is empty when no project has it. ' +
           'Projects are sorted by `name`, and those with the same name by an internal ID, so they keep their order from one page to the next. ' +
           'Pages follow position, as the Pagination guide describes, and a cursor keeps its position when `pageSize` changes.',

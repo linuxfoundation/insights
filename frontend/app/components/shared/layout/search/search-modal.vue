@@ -50,6 +50,9 @@ SPDX-License-Identifier: MIT
           :repositories="repositories"
           :collections="collections"
           :organizations="organizations"
+          :has-more-projects="hasMoreProjects"
+          :loading-more-projects="loadingMoreProjects"
+          @show-more-projects="fetchMoreProjects"
         />
       </div>
     </div>
@@ -88,12 +91,21 @@ const projects = ref<SearchProject[]>([]);
 const repositories = ref<SearchRepository[]>([]);
 const collections = ref<SearchCollection[]>([]);
 const organizations = ref<SearchOrganization[]>([]);
+const hasMoreProjects = ref<boolean>(false);
+const loadingMoreProjects = ref<boolean>(false);
+
+const projectPageSize = 10;
+const projectLimit = ref<number>(projectPageSize);
+let searchRequestId = 0;
 
 const fetchSearchResults = () => {
   searchQuery.value = search.value;
   if (searchQuery.value.length === 0) {
     return;
   }
+  projectLimit.value = projectPageSize;
+  const requestId = ++searchRequestId;
+  loadingMoreProjects.value = false;
   loading.value = true;
   (
     $fetch('/api/search', {
@@ -101,19 +113,58 @@ const fetchSearchResults = () => {
     }) as Promise<SearchResults>
   )
     .then((res: SearchResults) => {
+      // A newer search or Show more superseded this request.
+      if (requestId !== searchRequestId) {
+        return;
+      }
       projects.value = res.projects;
+      hasMoreProjects.value = !!res.hasMoreProjects;
       repositories.value = res.repositories;
       collections.value = res.collections;
       organizations.value = res.organizations;
     })
     .catch(() => {
+      if (requestId !== searchRequestId) {
+        return;
+      }
       projects.value = [];
+      hasMoreProjects.value = false;
       repositories.value = [];
       collections.value = [];
       organizations.value = [];
     })
     .finally(() => {
-      loading.value = false;
+      if (requestId === searchRequestId) {
+        loading.value = false;
+      }
+    });
+};
+
+const fetchMoreProjects = () => {
+  const requestId = ++searchRequestId;
+  const nextLimit = projectLimit.value + projectPageSize;
+  loadingMoreProjects.value = true;
+  (
+    $fetch('/api/search', {
+      query: { query: searchQuery.value, projectLimit: nextLimit },
+    }) as Promise<SearchResults>
+  )
+    .then((res: SearchResults) => {
+      // A newer search or Show more superseded this request.
+      if (requestId !== searchRequestId) {
+        return;
+      }
+      projectLimit.value = nextLimit;
+      projects.value = res.projects;
+      hasMoreProjects.value = !!res.hasMoreProjects;
+    })
+    .catch(() => {
+      // Keep the button so the user can retry.
+    })
+    .finally(() => {
+      if (requestId === searchRequestId) {
+        loadingMoreProjects.value = false;
+      }
     });
 };
 
